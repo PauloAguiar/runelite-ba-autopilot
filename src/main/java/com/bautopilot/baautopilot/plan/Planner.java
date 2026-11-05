@@ -194,6 +194,21 @@ public class Planner
 	 * announced every penance your call is for as killed - the defender's call picks the healer's
 	 * poison food, the healer's the defender's runner bait, the collector's the attacker's style.
 	 */
+	/**
+	 * Ticks until the next call when it is at most {@code seconds} away and you'll owe it (calls
+	 * aren't over); -1 otherwise. A tick is 0.6 s, so 1 s is 2 ticks.
+	 */
+	public static int callComing(Snapshot s, int seconds)
+	{
+		int left = s.getTicksToCallChange();
+		if (seconds <= 0 || left < 0 || !s.isInArena() || s.getRole() == null || callsOver(s)
+			|| left > (seconds * 5 + 2) / 3)
+		{
+			return -1;
+		}
+		return left;
+	}
+
 	public static boolean callsOver(Snapshot s)
 	{
 		if (s.isQueenAlive() || (s.getWave() == 10 && CollectorPlanner.nothingLeftToShoot(s)))

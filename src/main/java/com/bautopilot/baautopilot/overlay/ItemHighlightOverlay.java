@@ -6,6 +6,7 @@ import com.bautopilot.baautopilot.model.BaCall;
 import com.bautopilot.baautopilot.model.BaIds;
 import com.bautopilot.baautopilot.model.Role;
 import com.bautopilot.baautopilot.plan.Instruction;
+import com.bautopilot.baautopilot.plan.Planner;
 import com.bautopilot.baautopilot.plan.Step;
 import com.bautopilot.baautopilot.state.BaTracker;
 import com.bautopilot.baautopilot.state.Snapshot;
@@ -46,7 +47,15 @@ public class ItemHighlightOverlay extends WidgetItemOverlay
 	{
 		Instruction ins = plugin.getInstruction();
 		Snapshot s = plugin.getSnapshot();
-		if (!config.highlightItems() || s == null)
+		if (s == null)
+		{
+			return;
+		}
+		if (BaIds.HORNS.contains(itemId))
+		{
+			drawCountdown(g, s, widgetItem.getCanvasBounds());
+		}
+		if (!config.highlightItems())
 		{
 			return;
 		}
@@ -71,6 +80,23 @@ public class ItemHighlightOverlay extends WidgetItemOverlay
 				highlight == Highlight.GOOD_BAIT ? "GOOD" : "BAD", color);
 			g.setFont(previous);
 		}
+	}
+
+	/** Seconds to the next call over the horn, while the warning before it is on. */
+	private void drawCountdown(Graphics2D g, Snapshot s, Rectangle bounds)
+	{
+		int ticks = Planner.callComing(s, config.callWarning());
+		if (ticks < 0)
+		{
+			return;
+		}
+		String text = String.format("%.1f", ticks * 0.6);
+		Font previous = g.getFont();
+		g.setFont(FontManager.getRunescapeBoldFont());
+		int x = bounds.x + (bounds.width - g.getFontMetrics().stringWidth(text)) / 2;
+		int y = bounds.y + (bounds.height + g.getFontMetrics().getAscent()) / 2 - 1;
+		OverlayUtil.renderTextLocation(g, new net.runelite.api.Point(x, y), text, Palette.OK);
+		g.setFont(previous);
 	}
 
 	static Color color(Highlight highlight, BaAutopilotConfig config)

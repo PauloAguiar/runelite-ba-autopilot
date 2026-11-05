@@ -1579,4 +1579,17 @@ public class PlannerTest
 		assertEquals(Step.QUEEN_FIRE, planner.plan(idle.toBuilder().eggsOmega(0).build(), stack).getStep());
 		assertEquals(Step.QUEEN_WAIT, plan(idle).getStep());
 	}
+
+	/** The warning before the next call: within the chosen seconds (1 s = 2 ticks), only while calls go on. */
+	@Test
+	public void callWarningStartsTheChosenSecondsBeforeTheCall()
+	{
+		Snapshot s = Snapshot.builder().inArena(true).wave(2).role(Role.ATTACKER).ticksToCallChange(2).build();
+		assertEquals(2, Planner.callComing(s, 1));
+		assertEquals(-1, Planner.callComing(s.toBuilder().ticksToCallChange(3).build(), 1));
+		assertEquals(3, Planner.callComing(s.toBuilder().ticksToCallChange(3).build(), 2));
+		assertEquals(-1, Planner.callComing(s, 0));
+		assertEquals(-1, Planner.callComing(s.toBuilder().queenAlive(true).build(), 5));
+		assertEquals(-1, Planner.callComing(s.toBuilder().ticksToCallChange(-1).build(), 5));
+	}
 }

@@ -154,8 +154,8 @@ public interface BaAutopilotConfig extends Config
 	}
 
 	@ConfigItem(keyName = "inventoryTint", name = "Call reminder tint", position = 1, section = displaySection,
-		description = "Tint the game view red only while the primary instruction is a horn call you owe."
-			+ " The inventory itself isn't tinted")
+		description = "Tint the game view red only while the primary instruction is a horn call you owe"
+			+ " (amber during the warning before the next call). The inventory itself isn't tinted")
 	default TintMode inventoryTint()
 	{
 		return TintMode.FULL;
@@ -274,6 +274,23 @@ public interface BaAutopilotConfig extends Config
 	default boolean healerTable()
 	{
 		return true;
+	}
+
+	@Range(max = 5)
+	@Units(Units.SECONDS)
+	@ConfigItem(keyName = "callWarning", name = "Warn before the next call", position = 7, section = displaySection,
+		description = "This many seconds before the next call, tint the game view amber and count down on your horn,"
+			+ " so you're ready to click it when the call changes. 0 turns it off")
+	default int callWarning()
+	{
+		return 0;
+	}
+
+	@ConfigItem(keyName = "notifyCallWarning", name = "Notify before the next call", position = 7, section = displaySection,
+		description = "Also send a RuneLite notification when the warning before the next call starts")
+	default boolean notifyCallWarning()
+	{
+		return false;
 	}
 
 	@ConfigItem(keyName = "notifyCall", name = "Notify when a call is owed", position = 7, section = displaySection,

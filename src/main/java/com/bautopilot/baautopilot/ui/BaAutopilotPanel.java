@@ -328,6 +328,8 @@ public class BaAutopilotPanel extends PluginPanel
 		CollapsibleSection general = advanced("general.advanced", "General & display");
 		general.addContent(number("retreatBelow", "Retreat below (%)", 5, 80, BaAutopilotConfig::retreatBelow,
 			"Retreat threshold for non-Healer roles"));
+		general.addContent(number("callWarning", "Warn before call (s)", 0, 5, BaAutopilotConfig::callWarning,
+			"Seconds before the next call to tint amber and count down on your horn; 0 is off"));
 		general.addContent(toggle("skipCoveredCalls", "Skip calls a teammate made", BaAutopilotConfig::skipCoveredCalls));
 		general.addContent(toggle("queenStack", "Team stacks at Queen cannon", BaAutopilotConfig::queenStack));
 		general.addContent(toggle("compactHud", "Compact instruction box", BaAutopilotConfig::compactHud));

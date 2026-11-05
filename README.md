@@ -20,7 +20,9 @@ automatically. You are always the one who plays.**
   turns red.
 - **Calls made easy.** The overlay shows the call you must give and the call you heard. When the
   call changes, the right `Tell-` option is coloured green in the horn's menu. A reminder tint
-  (optional) tells you a call is owed.
+  (optional) tells you a call is owed. **Warn before the next call** (off by default) tints the
+  view amber a few seconds before each call and counts down on your horn, with an optional
+  notification, so you're ready to click it when the call changes.
 - **Highlights.** The target of the step (a Penance, an egg pile, a dispenser, a launcher, the
   trap) is highlighted in the scene. The item you need is outlined in your inventory, and a walking
   route can be drawn to it.
@@ -63,7 +65,7 @@ are also in the plugin's configuration (the cog next to BA Autopilot in the plug
 | Retreat below HP | When you are sent to safety |
 | Highlight correct horn option | Colours the right `Tell-` option green in the horn's menu |
 | Colour egg names and spots | Colours egg names in menus by egg colour, grey when it is the wrong colour now |
-| Display options | Compact overlay, target highlight, hint arrow, walking route, inventory outlines, wave info, live numbers, call notification, colours |
+| Display options | Compact overlay, target highlight, hint arrow, walking route, inventory outlines, wave info, live numbers, call warning and notifications, colours |
 
 ## Feedback & community
 

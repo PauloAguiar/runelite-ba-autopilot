@@ -219,6 +219,8 @@ public class BaAutopilotPlugin extends Plugin
 	/** Tick the current instruction step began, for the call notification's delay. */
 	private int stepSinceTick;
 	private boolean notifiedThisStep;
+	/** The wave and call period (wave * 1000 + period) already warned about. */
+	private int warnedPeriod = -1;
 	private boolean arenaRunning;
 	private boolean arenaOverlaysVisible;
 	private boolean tutorialOverlaysVisible;
@@ -350,6 +352,12 @@ public class BaAutopilotPlugin extends Plugin
 		{
 			notifiedThisStep = true;
 			notifier.notify(instruction.getHeadline());
+		}
+		if (config.notifyCallWarning() && warnedPeriod != snapshot.getWave() * 1000 + snapshot.getCallPeriod()
+			&& Planner.callComing(snapshot, config.callWarning()) >= 0)
+		{
+			warnedPeriod = snapshot.getWave() * 1000 + snapshot.getCallPeriod();
+			notifier.notify("Call in " + config.callWarning() + "s - get your horn ready");
 		}
 		updateHintArrow();
 		if (tutorialOn || tutorialShown) updateTutorial();

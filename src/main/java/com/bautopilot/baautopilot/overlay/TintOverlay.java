@@ -4,6 +4,7 @@ import com.bautopilot.baautopilot.BaAutopilotConfig;
 import com.bautopilot.baautopilot.BaAutopilotPlugin;
 import com.bautopilot.baautopilot.TintMode;
 import com.bautopilot.baautopilot.plan.Instruction;
+import com.bautopilot.baautopilot.plan.Planner;
 import com.bautopilot.baautopilot.plan.Step;
 import com.bautopilot.baautopilot.state.Snapshot;
 import java.awt.Color;
@@ -24,6 +25,8 @@ import net.runelite.client.ui.overlay.OverlayPosition;
 public class TintOverlay extends Overlay
 {
 	private static final Color RED = new Color(220, 30, 30);
+	/** The warning before the next call: get ready, nothing to click yet. */
+	private static final Color AMBER = new Color(255, 160, 0);
 	private static final int EDGE = 70;
 
 	private final Client client;
@@ -46,7 +49,20 @@ public class TintOverlay extends Overlay
 		TintMode mode = config.inventoryTint();
 		Instruction ins = plugin.getInstruction();
 		Snapshot s = plugin.getSnapshot();
-		if (mode == TintMode.OFF || ins == null || s == null || !s.isInArena() || ins.getStep() != Step.CALL)
+		if (mode == TintMode.OFF || ins == null || s == null || !s.isInArena())
+		{
+			return null;
+		}
+		Color tint;
+		if (ins.getStep() == Step.CALL)
+		{
+			tint = RED;
+		}
+		else if (Planner.callComing(s, config.callWarning()) >= 0)
+		{
+			tint = AMBER;
+		}
+		else
 		{
 			return null;
 		}
@@ -55,14 +71,14 @@ public class TintOverlay extends Overlay
 		int w = client.getViewportWidth();
 		int h = client.getViewportHeight();
 		int alpha = Math.max(0, Math.min(255, config.tintStrength() * 255 / 100));
-		Color solid = Palette.fill(RED, alpha);
+		Color solid = Palette.fill(tint, alpha);
 		if (mode == TintMode.FULL)
 		{
 			g.setColor(solid);
 			g.fillRect(x, y, w, h);
 			return null;
 		}
-		Color clear = Palette.fill(RED, 0);
+		Color clear = Palette.fill(tint, 0);
 		Paint old = g.getPaint();
 		int e = Math.min(EDGE, Math.min(w, h) / 4);
 		g.setPaint(new GradientPaint(x, 0, solid, x + e, 0, clear));
