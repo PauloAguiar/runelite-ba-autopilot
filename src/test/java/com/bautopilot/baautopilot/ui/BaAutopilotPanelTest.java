@@ -72,6 +72,64 @@ public class BaAutopilotPanelTest
 		});
 	}
 
+	/** Each role shows its name, level and points; its options fold away until the header is clicked. */
+	@Test public void roleOptionsStartFoldedUnderTheirHeader() throws Exception
+	{
+		SwingUtilities.invokeAndWait(() ->
+		{
+			BaAutopilotPanel panel = new BaAutopilotPanel();
+			for (Role role : Role.values())
+			{
+				Component options = named(panel, role.name() + ".options");
+				Component header = named(panel, role.name() + ".header");
+				assertNotNull(options);
+				assertFalse(role.name(), options.isVisible());
+				// The level and points line sits in the header, outside the folded part
+				Component progress = named(panel, role.name() + ".progress");
+				assertTrue(SwingUtilities.isDescendingFrom(progress, header));
+				assertFalse(SwingUtilities.isDescendingFrom(progress, (Container) options));
+				for (java.awt.event.MouseListener l : header.getMouseListeners())
+				{
+					l.mousePressed(new java.awt.event.MouseEvent(header, java.awt.event.MouseEvent.MOUSE_PRESSED, 0, 0, 1, 1, 1, false));
+				}
+				assertTrue(role.name(), options.isVisible());
+			}
+		});
+	}
+
+	/** Which role cards are open is saved with the settings and restored from them. */
+	@Test public void openRoleCardsAreSavedAndRestored() throws Exception
+	{
+		SwingUtilities.invokeAndWait(() ->
+		{
+			BaAutopilotPanel panel = new BaAutopilotPanel();
+			List<String> writes = new ArrayList<>();
+			panel.setOnOption((key, value) -> writes.add(key + "=" + value));
+			for (Role role : new Role[]{Role.DEFENDER, Role.HEALER})
+			{
+				Component header = named(panel, role.name() + ".header");
+				for (java.awt.event.MouseListener l : header.getMouseListeners())
+				{
+					l.mousePressed(new java.awt.event.MouseEvent(header, java.awt.event.MouseEvent.MOUSE_PRESSED, 0, 0, 1, 1, 1, false));
+				}
+			}
+			assertEquals("openRoles=DEFENDER", writes.get(0));
+			assertEquals(2, writes.size());
+			assertTrue(writes.get(1).contains("DEFENDER") && writes.get(1).contains("HEALER"));
+			// A fresh panel given the saved setting opens the same cards, without writing back.
+			BaAutopilotPanel restored = new BaAutopilotPanel();
+			List<String> none = new ArrayList<>();
+			restored.setOnOption((key, value) -> none.add(key));
+			restored.setOptions(new BaAutopilotConfig() {
+				public String openRoles() { return "DEFENDER,HEALER"; }
+			});
+			assertTrue(named(restored, "DEFENDER.options").isVisible());
+			assertTrue(named(restored, "HEALER.options").isVisible());
+			assertFalse(named(restored, "ATTACKER.options").isVisible());
+			assertTrue(none.isEmpty());
+		});
+	}
+
 	@Test public void defenderDropdownDefaultsToSafetyFirstAndOffersNoSafetyVariants() throws Exception
 	{
 		SwingUtilities.invokeAndWait(() ->
@@ -205,7 +263,9 @@ public class BaAutopilotPanelTest
 				panel.updateProgress(Snapshot.builder()
 					.roleLevels(Map.of(Role.ATTACKER, 3, Role.DEFENDER, 4, Role.COLLECTOR, 2, Role.HEALER, 3))
 					.rolePoints(Map.of(Role.ATTACKER, 120, Role.DEFENDER, 340, Role.COLLECTOR, 85, Role.HEALER, 260)).build());
-				paint(panel, directory.resolve("collapsed.png"), 225, 780);
+				paint(panel, directory.resolve("collapsed.png"), 225, 520);
+				for (Role role : Role.values()) named(panel, role.name() + ".options").setVisible(true);
+				paint(panel, directory.resolve("expanded.png"), 225, 780);
 				((CollapsibleSection) named(panel, "COLLECTOR.advanced")).setExpanded(true);
 				paint(panel, directory.resolve("collector-advanced.png"), 225, 920);
 				((CollapsibleSection) named(panel, "COLLECTOR.advanced")).setExpanded(false);

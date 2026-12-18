@@ -37,6 +37,9 @@ public class PenanceView
 	int lastPoisonDamage = -1;
 	@Builder.Default
 	int lastPoisonTick = -1;
+	/** The tick (mod 5) this healer's poison hits land on, once seen; -1 before. */
+	@Builder.Default
+	int poisonPhase = -1;
 	int spawnTick;
 	boolean dying;
 	/** Walked out of view and presumed alive; {@link #tile} is where it was last seen. */
@@ -90,8 +93,14 @@ public class PenanceView
 	 * Outside view, estimate up to five remaining hits at the last observed strength.
 	 * A newer confirmed food immediately restores the estimate to 4 until another hit is seen.
 	 */
-	private int poisonHitsDone(int tick)
+	public int poisonHitsDone(int tick)
 	{
+		// With the healer's rhythm known, the hits since the last food are counted, not estimated:
+		// one on each tick of its rhythm, whatever tick the food landed on
+		if (rhythmKnown())
+		{
+			return rhythmHits(lastFoodTick, tick);
+		}
 		// A confirmed feed wins a tie with an older poison hit in the same game tick.
 		if (lastPoisonTick >= 0 && lastPoisonTick > lastFoodTick)
 		{
@@ -99,6 +108,82 @@ public class PenanceView
 				+ Math.max(0, (tick - lastPoisonTick) / WaveInfo.POISON_INTERVAL_TICKS);
 		}
 		return Math.max(0, (tick - lastFoodTick) / WaveInfo.POISON_INTERVAL_TICKS);
+	}
+
+	/**
+	 * Poison hits already dealt, at most: a hit seen without its food may have been the last at its
+	 * strength, so the poison is assumed as far along as it can be.
+	 */
+	private int poisonHitsDoneMax(int tick)
+	{
+		if (rhythmKnown())
+		{
+			return rhythmHits(lastFoodTick, tick);
+		}
+		if (lastPoisonTick >= 0 && lastPoisonTick > lastFoodTick)
+		{
+			return (WaveInfo.FOOD_DAMAGE - lastPoisonDamage + 1) * 5
+				+ Math.max(0, (tick - lastPoisonTick) / WaveInfo.POISON_INTERVAL_TICKS);
+		}
+		return poisonHitsDone(tick);
+	}
+
+	/**
+	 * The rhythm and the last food are both known, and the last hit seen fits them (a hit that
+	 * doesn't is someone else's food: the estimate from its damage is used).
+	 */
+	private boolean rhythmKnown()
+	{
+		return poisonPhase >= 0 && lastFoodTick >= 0 && (lastPoisonTick <= lastFoodTick
+			|| lastPoisonDamage == WaveInfo.poisonHit(rhythmHits(lastFoodTick, lastPoisonTick)));
+	}
+
+	/** Ticks of this healer's rhythm in (from, to]. */
+	private int rhythmHits(int from, int to)
+	{
+		return to <= from ? 0 : Math.floorDiv(to - poisonPhase, 5) - Math.floorDiv(from - poisonPhase, 5);
+	}
+
+	/** Ticks from {@code tick} to this healer's next poison hit: 1-5 on its rhythm, else a full interval. */
+	public int ticksToNextPoisonHit(int tick)
+	{
+		return poisonPhase < 0 ? WaveInfo.POISON_INTERVAL_TICKS
+			: WaveInfo.POISON_INTERVAL_TICKS - Math.floorMod(tick - poisonPhase, WaveInfo.POISON_INTERVAL_TICKS);
+	}
+
+	/** Poison damage still to come at {@code tick}, at least (see {@link #poisonHitsDoneMax}). */
+	public int poisonRemainingMin(int tick)
+	{
+		if (!poisoned())
+		{
+			return 0;
+		}
+		int remaining = 0;
+		for (int n = poisonHitsDoneMax(tick) + 1; n <= 20; n++)
+		{
+			remaining += WaveInfo.poisonHit(n);
+		}
+		return remaining;
+	}
+
+	/**
+	 * Ticks until the poison alone has dealt {@code hp} damage, at the latest (a hit every
+	 * {@link WaveInfo#POISON_INTERVAL_TICKS}); {@code Integer.MAX_VALUE} when it runs out first.
+	 */
+	public int ticksToPoisonDeath(int hp, int tick)
+	{
+		if (!poisoned())
+		{
+			return hp <= 0 ? 0 : Integer.MAX_VALUE;
+		}
+		int dealt = 0;
+		int ticks = ticksToNextPoisonHit(tick) - WaveInfo.POISON_INTERVAL_TICKS;
+		for (int n = poisonHitsDoneMax(tick) + 1; n <= 20 && dealt < hp; n++)
+		{
+			dealt += WaveInfo.poisonHit(n);
+			ticks += WaveInfo.POISON_INTERVAL_TICKS;
+		}
+		return dealt >= hp ? ticks : Integer.MAX_VALUE;
 	}
 
 	/** Poison damage still to come from the latest food at {@code tick}. */

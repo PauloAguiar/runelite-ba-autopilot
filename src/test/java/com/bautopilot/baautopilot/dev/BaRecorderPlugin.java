@@ -593,6 +593,7 @@ public class BaRecorderPlugin extends Plugin
 				.defenderOneTick(config.defenderOneTick())
 				.defenderOptimizeLogs(config.defenderOptimizeLogs())
 				.skipCoveredCalls(config.skipCoveredCalls())
+				.healerGuessFood(config.healerGuessFood())
 				.splitTargets(config.splitTargets())
 				.queenStack(config.queenStack())
 				.queenEggBatch(config.queenEggBatch())

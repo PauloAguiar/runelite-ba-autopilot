@@ -68,6 +68,21 @@ public interface BaAutopilotConfig extends Config
 		return HealCodeSet.REGULAR;
 	}
 
+	@ConfigItem(keyName = "openRoles", name = "Open role cards", hidden = true,
+		description = "The role cards left open in the panel")
+	default String openRoles()
+	{
+		return "";
+	}
+
+	@ConfigItem(keyName = "healerGuessFood", name = "Healer: guess the food on a new call", position = 2, section = strategySection,
+		description = "Right after the call changes, don't wait for the defender's call to poison a new Penance Healer:"
+			+ " use the two foods the new call can be on it. Up to 4 wrong foods on a healer cost no points")
+	default boolean healerGuessFood()
+	{
+		return false;
+	}
+
 	@ConfigItem(keyName = "defenderGuide", name = "Defender: guide", position = 3, section = strategySection,
 		description = "Choose the Wiki or Gau Cho bait pattern and log counts. Safety-first variants start with bad bait south of the trap; no-safety variants omit it")
 	default DefenderGuide defenderGuide()
@@ -301,7 +316,7 @@ public interface BaAutopilotConfig extends Config
 			+ " so you're ready to click it when the call changes. 0 turns it off")
 	default int callWarning()
 	{
-		return 0;
+		return 2;
 	}
 
 	@ConfigItem(keyName = "notifyCallWarning", name = "Notify before the next call", position = 7, section = displaySection,

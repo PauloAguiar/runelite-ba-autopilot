@@ -103,6 +103,22 @@ public final class PenanceDiagnostics
 	 * contradictory/partner damage supplies a range of positions within that poison strength.
 	 * Forecast assumes no more food, cannon damage, healing, or stun, and no missed poison hits.
 	 */
+	/**
+	 * The most HP a healer can have left: from its health bar's quantisation, else from the damage
+	 * seen, else the wave's full HP.
+	 */
+	public static int healerHpUpper(PenanceView p, int wave)
+	{
+		int max = WaveInfo.healerHp(wave);
+		if (max > 0 && p.getHealthScale() > 0 && p.getHealthRatio() >= 0)
+		{
+			int ratio = Math.min(p.getHealthRatio(), p.getHealthScale());
+			int scale = p.getHealthScale();
+			return ratio == 0 ? 0 : scale <= 1 ? max : Math.min(max, (max * ratio - 1) / (scale - 1));
+		}
+		return p.getDamageTaken() > 0 ? Math.max(1, max - p.getDamageTaken()) : max;
+	}
+
 	public static HealerForecast healer(Snapshot s, PenanceView p)
 	{
 		int max = WaveInfo.healerHp(s.getWave());

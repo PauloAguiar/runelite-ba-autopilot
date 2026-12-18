@@ -374,8 +374,10 @@ public class RecordedRoundsTest
 		assertEquals("HEAL_WAIT", waited.raw.live.step);
 		RoundReplay.Frame landed = frames.stream().filter(f -> f.raw.t == 3862).findFirst().get();
 		assertEquals(4, landed.snapshot.alive(PenanceType.HEALER).stream().filter(h -> h.getOrder() == 3).findFirst().get().nextPoisonHit(3862));
-		assertEquals(1, landed.snapshot.alive(PenanceType.HEALER).stream()
-			.filter(h -> h.getNpcIndex() == landed.instruction.getTarget().getId()).findFirst().get().getOrder());
+		// Once #3 is covered, the refresh goes to the weakest poison among the others
+		int weakest = landed.snapshot.alive(PenanceType.HEALER).stream().mapToInt(h -> h.nextPoisonHit(3862)).min().getAsInt();
+		assertEquals(weakest, landed.snapshot.alive(PenanceType.HEALER).stream()
+			.filter(h -> h.getNpcIndex() == landed.instruction.getTarget().getId()).findFirst().get().nextPoisonHit(3862));
 	}
 
 	@Test
@@ -471,7 +473,7 @@ public class RecordedRoundsTest
 		assertTrue(frame.instruction.getDetail().contains("2 reserves still need kills"));
 		assertEquals(0, frame.snapshot.getHealersKilled());
 		assertEquals(7, frame.snapshot.count(frame.snapshot.getListenCall().getItemId()));
-		assertTrue(frame.instruction.getDetail().contains("Keep 6 food for coverage"));
+		assertTrue(frame.instruction.getDetail(), frame.instruction.getDetail().contains("food for coverage"));
 		assertFalse(frame.instruction.getDetail().contains("1 more"));
 	}
 

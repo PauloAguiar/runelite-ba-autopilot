@@ -468,7 +468,8 @@ public class RoundLogic
 			{
 				int period = clock.period();
 				b.order(e.getOrder()).foods(e.getFoods()).foodsThisPeriod(e.foodsIn(period)).lastFoodTick(e.getLastFoodTick())
-					.lastPoisonDamage(e.getLastPoisonDamage()).lastPoisonTick(e.getLastPoisonTick());
+					.lastPoisonDamage(e.getLastPoisonDamage()).lastPoisonTick(e.getLastPoisonTick())
+					.poisonPhase(e.getPoisonPhase());
 			}
 		}
 		PenanceView view = b.build();
@@ -761,7 +762,7 @@ public class RoundLogic
 		spawnTicks.put(npcIndex, tick);
 		if (type == PenanceType.HEALER)
 		{
-			ledger.spawned(npcIndex);
+			ledger.spawned(npcIndex, tick);
 		}
 	}
 
@@ -916,11 +917,11 @@ public class RoundLogic
 	{
 		unseenSince.entrySet().removeIf(e ->
 		{
-			if (tick - e.getValue() < UNSEEN_TICKS)
+			PenanceView v = lastViews.get(e.getKey());
+			if (tick - e.getValue() < UNSEEN_TICKS && !poisonKilled(v))
 			{
 				return false;
 			}
-			PenanceView v = lastViews.get(e.getKey());
 			if (v != null)
 			{
 				countDeath(e.getKey(), v.getType());
@@ -929,6 +930,18 @@ public class RoundLogic
 			}
 			return true;
 		});
+	}
+
+	/**
+	 * An out-of-view healer whose poison has, at the slowest, dealt more than the HP it could have
+	 * had when last seen: it is dead, not waiting to be found (recorded 2026-12-17: healers on 2-12
+	 * HP at full poison stayed listed for 35 seconds, with "Head to healer" pointing at them).
+	 */
+	private boolean poisonKilled(PenanceView v)
+	{
+		return v != null && v.getType() == PenanceType.HEALER && v.poisoned()
+			&& v.poisonRemainingMin(v.getObservedTick()) - v.poisonRemainingMin(tick)
+				>= PenanceDiagnostics.healerHpUpper(v, wave);
 	}
 
 	public void npcDied(int npcIndex, PenanceType type)

@@ -57,6 +57,7 @@ public class BaAutopilotPanel extends PluginPanel
 	private final List<Consumer<BaAutopilotConfig>> readers = new ArrayList<>();
 	/** Each setting's controls, to show its config description as their tooltip. */
 	private final Map<String, List<JComponent>> tips = new HashMap<>();
+	private final Map<Role, Boolean> roleOpen = new EnumMap<>(Role.class);
 	private BiConsumer<String, Object> onOption = (key, value) -> { };
 	/** Config refreshes must not write options back or rebuild expanded sections. */
 	private boolean syncing;
@@ -106,7 +107,7 @@ public class BaAutopilotPanel extends PluginPanel
 		}
 		link.setIconTextGap(5);
 		link.setFont(net.runelite.client.ui.FontManager.getRunescapeSmallFont());
-		link.setForeground(Style.MUTED_TEXT);
+		link.setForeground(Style.SUCCESS);
 		link.setToolTipText("BA Autopilot is in testing: share feedback and suggestions on Discord");
 		link.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
 		link.addMouseListener(new java.awt.event.MouseAdapter()
@@ -126,10 +127,10 @@ public class BaAutopilotPanel extends PluginPanel
 			@Override
 			public void mouseExited(java.awt.event.MouseEvent e)
 			{
-				link.setForeground(Style.MUTED_TEXT);
+				link.setForeground(Style.SUCCESS);
 			}
 		});
-		JPanel row = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEADING, 0, 0));
+		JPanel row = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.TRAILING, 0, 0));
 		row.setOpaque(false);
 		row.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
 		row.setBorder(new EmptyBorder(0, 0, 6, 0));
@@ -240,6 +241,42 @@ public class BaAutopilotPanel extends PluginPanel
 	}
 
 	/** Opens or folds the tutorial card's controls. */
+	/**
+	 * Makes a header fold its content away: a chevron on its right, and a click anywhere on the
+	 * header, open or close it. It starts closed. {@code changed} runs after a click; the returned
+	 * setter opens or closes it without that.
+	 */
+	private Consumer<Boolean> foldable(JPanel head, JPanel content, Runnable changed)
+	{
+		DisclosureButton[] chevron = new DisclosureButton[1];
+		Consumer<Boolean> set = open ->
+		{
+			content.setVisible(open);
+			chevron[0].setExpanded(open);
+			revalidate();
+			repaint();
+		};
+		Runnable toggle = () ->
+		{
+			set.accept(!content.isVisible());
+			changed.run();
+		};
+		chevron[0] = new DisclosureButton(toggle);
+		head.add(chevron[0], BorderLayout.EAST);
+		head.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
+		head.addMouseListener(new java.awt.event.MouseAdapter()
+		{
+			@Override
+			public void mousePressed(java.awt.event.MouseEvent event)
+			{
+				toggle.run();
+			}
+		});
+		content.setVisible(false);
+		chevron[0].setExpanded(false);
+		return set;
+	}
+
 	private void foldTutorial(JPanel content)
 	{
 		boolean open = !content.isVisible();
@@ -269,14 +306,34 @@ public class BaAutopilotPanel extends PluginPanel
 
 	private JComponent roleSection(Role role)
 	{
-		JPanel body = column();
-		body.add(Style.smallCaps(role.getLabel().toUpperCase(java.util.Locale.ROOT), Palette.role(role)));
+		// The header (name, level and points) is always shown; the options fold away under it
+		JPanel summary = column();
+		summary.add(Style.smallCaps(role.getLabel().toUpperCase(java.util.Locale.ROOT), Palette.role(role)));
 		JLabel level = label("");
 		level.setName(role.name() + ".progress");
 		level.setForeground(Style.MUTED_TEXT);
 		level.setToolTipText("Role level and available Honour points read from the game");
 		progress.put(role, level);
-		body.add(level);
+		summary.add(level);
+		JPanel head = Style.transparentPanel(new BorderLayout(6, 0));
+		head.setName(role.name() + ".header");
+		head.setAlignmentX(LEFT_ALIGNMENT);
+		head.add(summary, BorderLayout.CENTER);
+		JPanel body = column();
+		body.setName(role.name() + ".options");
+		// Which cards are open is saved, so the panel comes back as you left it
+		Consumer<Boolean> open = foldable(head, body, () ->
+		{
+			roleOpen.put(role, body.isVisible());
+			option("openRoles", roleOpen.entrySet().stream().filter(Map.Entry::getValue)
+				.map(e -> e.getKey().name()).collect(java.util.stream.Collectors.joining(",")));
+		});
+		readers.add(config ->
+		{
+			boolean saved = Arrays.asList(config.openRoles().split(",")).contains(role.name());
+			roleOpen.put(role, saved);
+			open.accept(saved);
+		});
 		body.add(Box.createVerticalStrut(8));
 		CollapsibleSection advanced = advanced(role.name() + ".advanced", "Advanced");
 		switch (role)
@@ -315,15 +372,19 @@ public class BaAutopilotPanel extends PluginPanel
 			default:
 				body.add(number("healTeammateBelow", "Heal below (%)", 10, 95, BaAutopilotConfig::healTeammateBelow));
 				advanced.addContent(choice("healCodeSet", "Timing guide", HealCodeSet.values(), BaAutopilotConfig::healCodeSet));
+				advanced.addContent(toggle("healerGuessFood", "Guess food on a new call", BaAutopilotConfig::healerGuessFood));
 				advanced.addContent(toggle("poisonOutline", "Poison level outlines", BaAutopilotConfig::poisonOutline));
 				advanced.addContent(toggle("healerTable", "Show Penance Healer table", BaAutopilotConfig::healerTable));
 				break;
 		}
 		body.add(advanced);
+		JPanel whole = column();
+		whole.add(head);
+		whole.add(body);
 		RoundedPanel card = Style.card();
 		card.setLayout(new BorderLayout());
 		card.setBorder(new EmptyBorder(9, 9, 8, 9));
-		card.add(body, BorderLayout.CENTER);
+		card.add(whole, BorderLayout.CENTER);
 		card.setName(role.name() + ".settings");
 		JPanel wrap = column();
 		wrap.add(card);

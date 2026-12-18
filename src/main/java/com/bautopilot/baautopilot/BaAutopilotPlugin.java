@@ -686,6 +686,7 @@ public class BaAutopilotPlugin extends Plugin
 			.defenderOptimizeLogs(config.defenderOptimizeLogs())
 			.splitTargets(config.splitTargets())
 			.skipCoveredCalls(config.skipCoveredCalls())
+			.healerGuessFood(config.healerGuessFood())
 			.queenStack(config.queenStack())
 			.queenEggBatch(config.queenEggBatch())
 			.queenEggBuffer(config.queenEggBuffer())

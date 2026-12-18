@@ -48,6 +48,12 @@ public class Settings
 	/** Skip your call when another player of your role already made it this period. */
 	@Builder.Default
 	boolean skipCoveredCalls = true;
+	/**
+	 * Healer: right after a call change, don't wait for the defender's call to tag a new healer:
+	 * try the two foods the new call can be.
+	 */
+	@Builder.Default
+	boolean healerGuessFood = false;
 	/** Attackers running the plugin split fighters and rangers between them by NPC index. */
 	@Builder.Default
 	boolean splitTargets = true;

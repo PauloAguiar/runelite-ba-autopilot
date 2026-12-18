@@ -63,11 +63,26 @@ public class HealerReserveTest
 	@Test
 	public void savesFoodForFutureTagsAndCurrentHealersPoisonWillNotFinish()
 	{
-		Snapshot early = base().toBuilder().wave(8).penance(List.of(healer(1, 28), healer(2, 28))).build();
-		// Five still to spawn, and these two need another feed later: keep seven.
-		assertEquals(7, HealerPlanner.foodToKeep(early, early.alive(PenanceType.HEALER)));
-		assertEquals("heal.reserve", planner.plan(early.toBuilder().inventory(Map.of(BaCall.POISON_MEAT.getItemId(), 8)).build(), SETTINGS).getTask());
-		assertNotEquals("heal.reserve", planner.plan(early.toBuilder().inventory(Map.of(BaCall.POISON_MEAT.getItemId(), 7)).build(), SETTINGS).getTask());
+		// Wave 8, 12 ticks in with 38 left on the call: three more of the first five spawn before the
+		// call changes (at 20, 30 and 40 ticks), and these two need a refresh before it does. Keep five.
+		Snapshot early = base().toBuilder().wave(8).waveTick(12).ticksToCallChange(38)
+			.penance(List.of(healer(1, 28), healer(2, 28))).build();
+		assertEquals(5, HealerPlanner.foodToKeep(early, early.alive(PenanceType.HEALER)));
+		// Four spare foods are enough for the poison to finish one of them (~64 HP against 50): a reserve comes out.
+		assertEquals("heal.reserve", planner.plan(early.toBuilder().inventory(Map.of(BaCall.POISON_MEAT.getItemId(), 9)).build(), SETTINGS).getTask());
+		assertNotEquals("heal.reserve", planner.plan(early.toBuilder().inventory(Map.of(BaCall.POISON_MEAT.getItemId(), 5)).build(), SETTINGS).getTask());
+		// One spare food kills nothing sooner, so it is held...
+		Instruction held = planner.plan(early.toBuilder().inventory(Map.of(BaCall.POISON_MEAT.getItemId(), 6)).build(), SETTINGS);
+		assertEquals(Step.HEAL_SUPPORT, held.getStep());
+		assertTrue(held.getDetail(), held.getDetail().contains("use it just before the call changes"));
+		// ...and nothing more is due under this call once 10 ticks are left
+		// (BA Boosts heal guide: use all of the called food).
+		Snapshot late = early.toBuilder().waveTick(40).ticksToCallChange(10).build();
+		assertEquals(0, HealerPlanner.foodToKeep(late, late.alive(PenanceType.HEALER)));
+		// Spacing: the last food goes in as late as it can still land, keeping that poison at 4 into the next call.
+		Snapshot last = late.toBuilder().waveTick(46).ticksToCallChange(4).inventory(Map.of(BaCall.POISON_MEAT.getItemId(), 1)).build();
+		assertEquals("heal.space", planner.plan(last, SETTINGS).getTask());
+		assertNotEquals(Step.HEAL_FEED, planner.plan(late.toBuilder().inventory(Map.of(BaCall.POISON_MEAT.getItemId(), 1)).build(), SETTINGS).getStep());
 	}
 
 	@Test
@@ -175,7 +190,7 @@ public class HealerReserveTest
 		assertEquals("heal.finish", ins.getTask());
 		assertEquals(5, ins.getTarget().getId());
 		assertTrue(ins.getHeadline().startsWith("Finish healer #5"));
-		assertTrue(ins.getDetail().contains("the healer with the most health"));
+		assertTrue(ins.getDetail().contains("the healer that would die last"));
 		// Other penance still alive doesn't change it.
 		Snapshot fighting = healersLast().toBuilder().penance(List.of(healer(3, 20), healer(4, 12), healer(5, 28),
 			PenanceView.builder().npcIndex(20).type(PenanceType.RUNNER).tile(ME.dx(3)).build())).build();
@@ -247,5 +262,85 @@ public class HealerReserveTest
 		assertEquals(Step.HEAL_TAKE_FOOD, late.getStep());
 		assertEquals("Stock-Up at the healer item machine", late.getHeadline());
 		assertTrue(late.getDetail(), late.getDetail().contains("The call changes in 9 ticks"));
+	}
+
+	/**
+	 * A weakening poison about to kill the healer isn't refreshed; one it won't kill is, and so is
+	 * one that would take much longer to die without the food.
+	 */
+	@Test
+	public void aHealerItsPoisonKillsAboutAsSoonIsNotRefreshed()
+	{
+		// Fed 30 ticks ago: 3 a hit now. Health bar 1/30: 1 HP at most, dead on the next hit.
+		PenanceView dying = healer(1, 1).toBuilder().lastFoodTick(970).build();
+		PenanceView surviving = healer(2, 28).toBuilder().lastFoodTick(970).build();
+		assertEquals(3, dying.nextPoisonHit(1000));
+		// Healers still to come, so no finishing step: wave 5, two out, none killed.
+		Snapshot s = base().toBuilder().penance(List.of(dying)).build();
+		Instruction leave = planner.plan(s, SETTINGS);
+		assertTrue(leave.getHeadline(), !"heal.feed".equals(leave.getTask()));
+		Instruction refresh = planner.plan(s.toBuilder().penance(List.of(dying, surviving)).build(), SETTINGS);
+		assertEquals("heal.feed", refresh.getTask());
+		assertEquals(2, refresh.getTarget().getId());
+		// ~8 HP on a poison down to 2 a hit: it would take four more hits. A food kills it in one.
+		PenanceView slow = healer(1, 5).toBuilder().lastFoodTick(945).build();
+		assertEquals(2, slow.nextPoisonHit(1000));
+		Instruction quicker = planner.plan(s.toBuilder().penance(List.of(slow)).build(), SETTINGS);
+		assertEquals("heal.feed", quicker.getTask());
+		assertEquals(1, quicker.getTarget().getId());
+	}
+
+	/** Finishing goes to the healer that would die last, which can be a low one on weak poison. */
+	@Test
+	public void finishingTargetsTheLatestPredictedDeath()
+	{
+		// #3: 12 HP on fresh poison, dead in 3 hits. #4: ~9 HP on a poison down to 1 a hit: 5 damage left, never.
+		PenanceView fresh = healer(3, 6);
+		PenanceView fading = healer(4, 4).toBuilder().lastFoodTick(920).build();
+		assertEquals(Integer.MAX_VALUE, fading.ticksToPoisonDeath(9, 1000));
+		assertEquals(15, fresh.ticksToPoisonDeath(12, 1000));
+		Snapshot s = healersLast().toBuilder().penance(List.of(fresh, healer(5, 6), fading.toBuilder().lastFoodTick(995).build())).build();
+		assertEquals("heal.finish", planner.plan(s, SETTINGS).getTask());
+	}
+
+	/** Food only goes on a reserve kill when it frees the slot on an earlier 6-second spawn mark. */
+	@Test
+	public void reserveFoodMustBringASpawnMarkForward()
+	{
+		// ~3 HP on fresh poison (rhythm known): the next poison hit kills it anyway. A healthier one is worth the food.
+		PenanceView dying = healer(1, 2).toBuilder().poisonPhase(0).build();
+		PenanceView healthy = healer(2, 14).toBuilder().poisonPhase(0).build();
+		// Wave 7 has three reserves: the dying one frees a slot by itself, the food goes where it frees another.
+		Snapshot s = base().toBuilder().wave(7).waveTick(12).ticksToCallChange(38).penance(List.of(dying, healthy)).build();
+		Instruction ins = planner.plan(s, SETTINGS);
+		assertEquals("heal.reserve", ins.getTask());
+		assertEquals(2, ins.getTarget().getId());
+		// A poison death on a spawn mark counts for it; a food's kill on the mark waits for the next one.
+		assertEquals(1010, HealerPlanner.spawnMark(base().toBuilder().waveTick(40).build(), 1010 * 2));
+		assertEquals(1020, HealerPlanner.spawnMark(base().toBuilder().waveTick(40).build(), 1010 * 2 + 1));
+	}
+
+	/** Guessing food is opt-in: right after a call change, tag a new healer with the two foods the call can be. */
+	@Test
+	public void guessingTheFoodOnANewCallIsOptIn()
+	{
+		// The old call was meat and no new call has come; a fresh healer is beside you.
+		PenanceView fresh = healer(3, 30).toBuilder().foods(0).lastFoodTick(-1).build();
+		Snapshot s = base().toBuilder().listenFresh(false).waveTick(102).ticksToCallChange(48)
+			.inventory(Map.of(BaCall.POISON_MEAT.getItemId(), 3, BaCall.POISON_TOFU.getItemId(), 9, BaCall.POISON_WORMS.getItemId(), 9))
+			.penance(List.of(healer(1, 10), fresh)).build();
+		Instruction wait = planner.plan(s, SETTINGS);
+		assertEquals(Step.HEAL_WAIT_CALL, wait.getStep());
+		Instruction guess = planner.plan(s, SETTINGS.toBuilder().healerGuessFood(true).build());
+		assertEquals(Step.HEAL_FEED, guess.getStep());
+		assertEquals("Guess the food on healer #3", guess.getHeadline());
+		assertEquals(3, guess.getTarget().getId());
+		assertTrue(guess.getItems().contains(BaCall.POISON_TOFU.getItemId()));
+		assertTrue(guess.getItems().contains(BaCall.POISON_WORMS.getItemId()));
+		// Never the old call's food.
+		assertFalse(guess.getItems().contains(BaCall.POISON_MEAT.getItemId()));
+		// Nobody unpoisoned in view: wait for the call as usual.
+		Instruction none = planner.plan(s.toBuilder().penance(List.of(healer(1, 10))).build(), SETTINGS.toBuilder().healerGuessFood(true).build());
+		assertEquals(Step.HEAL_WAIT_CALL, none.getStep());
 	}
 }

@@ -155,6 +155,8 @@ class HealerPlanner
 				? "Keeping " + keep + " food for coverage. " + (reserves > 0
 					? reserves + " reserves still need a kill; use spare food on a nearby healer when available"
 					: "No reserve slot needs opening; refresh when poison falls below 4")
+					+ (reserves > 0 && s.count(food) > keep ? ". Your spare food brings no reserve out sooner right now:"
+						+ " use it just before the call changes" : "")
 				: more ? "On the marked tile by the healer cave" : "Support the team while the remaining Penance are finished")
 			.target(more ? Target.tile(ArenaTiles.healerWait(s.getWave()), "Wait here") : Target.NONE)
 			.urgency(Urgency.INFO)
@@ -169,7 +171,10 @@ class HealerPlanner
 		// Strength beats visibility, guide timing and commitment. Within equivalent strength,
 		// cover visible healthy newcomers before wounded ones, retaining the target within that
 		// health band so small health-bar changes do not make guidance flicker.
-		PenanceView h = healers.stream().filter(p -> p.nextPoisonHit(tick) < WaveInfo.FOOD_DAMAGE)
+		// A weakening poison that kills the healer about as soon as a food would needs no refresh
+		// (recorded 2026-12-17: sent after healers on a few HP, some already dead out of view). One
+		// left to die slowly on weak hits is still fed
+		PenanceView h = healers.stream().filter(p -> p.nextPoisonHit(tick) < WaveInfo.FOOD_DAMAGE && !dyingAnyway(s, p))
 			.min(Comparator.comparingInt((PenanceView p) -> p.nextPoisonHit(tick))
 				.thenComparing(PenanceView::isUnseen)
 				.thenComparingInt(p -> p.hpFraction() > 0.5 ? 0 : 1)
@@ -190,6 +195,61 @@ class HealerPlanner
 		Instruction ins = feed(h, call, why);
 		return strength == 0 ? Candidate.task(Tier.TIME_CRITICAL, "heal.cover", ins)
 			: Candidate.of(Tier.TIME_CRITICAL, "heal.feed", ins);
+	}
+
+	/**
+	 * The poison already in a healer kills it, and a food now would bring that forward by less than
+	 * one poison hit: the food does 4 at once and puts the poison back to 4 a hit, after the walk.
+	 */
+	static boolean dyingAnyway(Snapshot s, PenanceView p)
+	{
+		int hp = hpUpper(s, p);
+		int byPoison = p.ticksToPoisonDeath(hp, s.getTick());
+		if (p.nextPoisonHit(s.getTick()) == 0 || byPoison == Integer.MAX_VALUE)
+		{
+			return false;
+		}
+		int afterFood = 0;
+		for (int n = 1, left = hp - WaveInfo.FOOD_DAMAGE; left > 0 && n <= 20; n++)
+		{
+			left -= WaveInfo.poisonHit(n);
+			afterFood += WaveInfo.POISON_INTERVAL_TICKS;
+		}
+		return byPoison - (feedTravel(s, p) + afterFood) < WaveInfo.POISON_INTERVAL_TICKS;
+	}
+
+	/**
+	 * The call just changed and the defender hasn't called yet: tag an unpoisoned healer in view
+	 * with the two foods the new call can be (it is never the old one). Up to 4 wrong foods on a
+	 * healer cost no points (BA Boosts heal guide), and a spawn poisoned within 3 seconds loses no
+	 * poison tick. Null when there is nobody to tag or neither food is held.
+	 */
+	static Instruction guess(Snapshot s, BaCall last)
+	{
+		if (s.getRole() != com.bautopilot.baautopilot.model.Role.HEALER || s.getPlayerTile() == null)
+		{
+			return null;
+		}
+		List<BaCall> foods = new ArrayList<>();
+		for (BaCall c : new BaCall[]{BaCall.POISON_TOFU, BaCall.POISON_WORMS, BaCall.POISON_MEAT})
+		{
+			if (c != last && s.has(c.getItemId())) foods.add(c);
+		}
+		PenanceView h = s.alive(PenanceType.HEALER).stream()
+			.filter(p -> !p.isUnseen() && p.getTile() != null && p.nextPoisonHit(s.getTick()) == 0)
+			.min(Comparator.comparingInt((PenanceView p) -> s.walk(p.getTile())).thenComparingInt(PenanceView::getOrder)).orElse(null);
+		if (h == null || foods.isEmpty())
+		{
+			return null;
+		}
+		String names = foods.stream().map(BaCall::getItemName).collect(Collectors.joining(", then "));
+		return Instruction.builder().step(Step.HEAL_FEED)
+			.headline("Guess the food on healer #" + h.getOrder())
+			.detail("The defender hasn't called yet. Use " + names + " on it: the new call is one of them,"
+				+ " and up to 4 wrong foods on a healer cost no points")
+			.target(Target.npc(h.getNpcIndex(), h.getTile()))
+			.items(Planner.items(foods.stream().mapToInt(BaCall::getItemId).toArray()))
+			.build();
 	}
 
 	static final String RESERVE_TASK = "heal.reserve";
@@ -220,9 +280,15 @@ class HealerPlanner
 	{
 		int reserves = reservesWaiting(s);
 		int keep = foodToKeep(s, healers);
-		if (reserves == 0 || s.count(call.getItemId()) <= keep) return null;
-		PenanceView h = quickestKill(s, healers, RESERVE_TASK, RESERVE_RANGE);
-		if (h == null) return null;
+		int spare = s.count(call.getItemId()) - keep;
+		if (reserves == 0 || spare <= 0) return null;
+		int left = s.getTicksToCallChange();
+		PenanceView h = left < 0 || s.getWaveTick() < 0 ? quickestKill(s, healers, RESERVE_TASK, RESERVE_RANGE)
+			: soonestReserve(s, healers, spare);
+		if (h == null)
+		{
+			return left < 0 ? null : lateFood(s, healers, call, spare);
+		}
 		Instruction ins = feed(h, call, "Finish this healer to open a spawn slot: " + reserves
 			+ " reserve" + (reserves == 1 ? " still needs a kill" : "s still need kills") + ". Extra food deals 4 direct damage even at 4 poison"
 			+ ". Keep " + keep + " food for coverage; switch to any new unpoisoned healer first")
@@ -237,8 +303,8 @@ class HealerPlanner
 	 * Every healer of the wave has spawned, so no food is needed for first tags any more: each food
 	 * is 4 direct damage, and spending the rest of the called food kills the healers sooner than
 	 * waiting on the poison (the "X" at the end of the community codes). The healers are done when
-	 * the last one dies, so the food goes on the one with the most HP: the poison already finishes
-	 * the others first. Coverage and weak-poison refreshes still come first, and one food is kept
+	 * the last one dies, so the food goes on the one whose poison would take longest to kill it (the
+	 * most HP, or a weak poison): the poison already finishes the others first. Coverage and weak-poison refreshes still come first, and one food is kept
 	 * for each other healer that will need a refresh.
 	 */
 	private static Candidate finishLast(Snapshot s, List<PenanceView> healers, BaCall call)
@@ -246,10 +312,11 @@ class HealerPlanner
 		if (!allHealersOut(s, healers) || !s.has(call.getItemId())) return null;
 		Target remembered = s.getTasks().target(FINISH_TASK);
 		PenanceView h = healers.stream().filter(p -> canFeedNow(s, p))
-			.max(Comparator.comparingDouble((PenanceView p) -> hpUpper(s, p)
-				// One food's worth of continuity avoids walking back and forth between two close healers.
+			.max(Comparator.comparingDouble((PenanceView p) -> (double) p.ticksToPoisonDeath(hpUpper(s, p), s.getTick())
+				// One food's worth of continuity (a poison hit) avoids walking back and forth between two close healers.
 				+ (FINISH_TASK.equals(s.getLastTask()) && p.getNpcIndex() == s.getLastTargetNpc()
-					|| remembered != null && p.getNpcIndex() == remembered.getId() ? WaveInfo.FOOD_DAMAGE : 0))
+					|| remembered != null && p.getNpcIndex() == remembered.getId() ? WaveInfo.POISON_INTERVAL_TICKS : 0))
+				.thenComparingInt(p -> hpUpper(s, p))
 				.thenComparing(Comparator.comparingInt(PenanceView::getOrder).reversed())).orElse(null);
 		if (h == null) return null;
 		// As in reserve finishing: one food stays for each other healer the poison won't finish,
@@ -258,7 +325,7 @@ class HealerPlanner
 		int keep = (int) healers.stream().filter(p -> p != h && p.poisonRemaining(tick) < hpLeft(p, s.getWave())).count();
 		if (s.count(call.getItemId()) <= keep) return null;
 		Instruction ins = feed(h, call, "Every healer of this wave is out, so you need no food for new ones. Use the rest of your "
-			+ call.getItemName() + " on the healer with the most health: each food deals 4 damage straight away, and the poison"
+			+ call.getItemName() + " on the healer that would die last: each food deals 4 damage straight away, and the poison"
 			+ " finishes the others first. " + (keep > 0 ? "Keep " + keep + " for the " + (keep == 1 ? "healer" : "healers")
 			+ " that will need a refresh. " : "") + "Switch to any healer whose poison falls below 4 first")
 			.toBuilder().headline("Finish healer #" + h.getOrder() + " with " + call.getItemName()).build();
@@ -275,6 +342,108 @@ class HealerPlanner
 	 * The visible healer extra food kills soonest (to open a reserve slot): upper HP plus travel.
 	 * Re-evaluated every tick, so it can't bypass new tags or refreshes.
 	 */
+	/**
+	 * The tick a healer dies, doubled, plus 1 when a food did it and not a poison hit: its poison
+	 * ticks on its rhythm, and {@code foods} foods land one a tick from {@code firstFood} (none: 0).
+	 * {@code Integer.MAX_VALUE} when it outlives the next 150 ticks.
+	 */
+	static int death(PenanceView h, int hp, int now, int firstFood, int foods)
+	{
+		int hits = h.poisonHitsDone(now);
+		boolean poisoned = h.nextPoisonHit(now) > 0;
+		int next = now + h.ticksToNextPoisonHit(now);
+		for (int t = now + 1; t <= now + 150; t++)
+		{
+			if (poisoned && t == next)
+			{
+				int damage = WaveInfo.poisonHit(++hits);
+				poisoned = damage > 0;
+				hp -= damage;
+				next += WaveInfo.POISON_INTERVAL_TICKS;
+				if (hp <= 0) return t * 2;
+			}
+			if (foods > 0 && t >= firstFood)
+			{
+				foods--;
+				hp -= WaveInfo.FOOD_DAMAGE;
+				hits = 0;
+				if (!poisoned)
+				{
+					// A food on an unpoisoned healer starts its rhythm
+					poisoned = true;
+					next = t + WaveInfo.POISON_INTERVAL_TICKS;
+				}
+				if (hp <= 0) return t * 2 + 1;
+			}
+		}
+		return Integer.MAX_VALUE;
+	}
+
+	/**
+	 * The 6-second spawn mark (a game tick) on which a death frees its reserve. Within a tick the
+	 * game ticks poison, then spawns, then applies food (BA Boosts heal guide): a poison death on a
+	 * mark counts for it, a food's kill on a mark waits for the next.
+	 */
+	static int spawnMark(Snapshot s, int death)
+	{
+		if (death == Integer.MAX_VALUE) return death;
+		int tick = death / 2 + death % 2;
+		return tick + Math.floorMod(-(s.getWaveTick() + tick - s.getTick()), SPAWN_EVERY);
+	}
+
+	/**
+	 * The healer whose reserve the spare food brings out soonest, and only if the food brings it
+	 * out on an earlier spawn mark than the poison alone would: food that changes no mark is kept.
+	 */
+	private static PenanceView soonestReserve(Snapshot s, List<PenanceView> healers, int spare)
+	{
+		int now = s.getTick();
+		PenanceView best = null;
+		int bestMark = Integer.MAX_VALUE;
+		double bestScore = 0;
+		Target remembered = s.getTasks().target(RESERVE_TASK);
+		for (PenanceView p : healers)
+		{
+			if (!canFeedNow(s, p) || s.walk(p.getTile()) > RESERVE_RANGE) continue;
+			int hp = hpUpper(s, p);
+			int land = now + feedTravel(s, p);
+			int foods = Math.min(spare, now + s.getTicksToCallChange() - land);
+			int fed = spawnMark(s, death(p, hp, now, land, foods));
+			if (foods <= 0 || fed >= spawnMark(s, death(p, hp, now, 0, 0))) continue;
+			double score = hp + WaveInfo.FOOD_DAMAGE * feedTravel(s, p)
+				- (RESERVE_TASK.equals(s.getLastTask()) && p.getNpcIndex() == s.getLastTargetNpc()
+					|| remembered != null && p.getNpcIndex() == remembered.getId() ? WaveInfo.FOOD_DAMAGE : 0);
+			if (fed < bestMark || fed == bestMark && score < bestScore)
+			{
+				best = p;
+				bestMark = fed;
+				bestScore = score;
+			}
+		}
+		return best;
+	}
+
+	static final String SPACE_TASK = "heal.space";
+
+	/**
+	 * Spare food that brings no reserve out sooner is still used before the call changes, as late
+	 * as it can land: a food puts the poison back to 4 for five hits, so the later it lands, the
+	 * longer into the next call that healer ticks 4s (the guide's "spacing"). It goes on the healer
+	 * that would die last.
+	 */
+	private static Candidate lateFood(Snapshot s, List<PenanceView> healers, BaCall call, int spare)
+	{
+		PenanceView h = healers.stream().filter(p -> canFeedNow(s, p) && s.walk(p.getTile()) <= RESERVE_RANGE)
+			.max(Comparator.comparingDouble((PenanceView p) -> (double) p.ticksToPoisonDeath(hpUpper(s, p), s.getTick()))
+				.thenComparingInt(p -> hpUpper(s, p))
+				.thenComparing(Comparator.comparingInt(PenanceView::getOrder).reversed())).orElse(null);
+		// Every spare food still has to land, one a tick, before the margin canFeedNow keeps
+		if (h == null || s.getTicksToCallChange() > feedTravel(s, h) + 2 + spare) return null;
+		Instruction ins = feed(h, call, "The call is about to change, so use up your " + call.getItemName()
+			+ ". It brings no reserve out sooner, but this late it keeps this healer's poison at 4 well into the next call");
+		return Candidate.of(Tier.TIME_CRITICAL, SPACE_TASK, ins);
+	}
+
 	private static PenanceView quickestKill(Snapshot s, List<PenanceView> healers, String task, int range)
 	{
 		Target remembered = s.getTasks().target(task);
@@ -306,8 +475,7 @@ class HealerPlanner
 
 	private static int hpUpper(Snapshot s, PenanceView h)
 	{
-		int known = knownHpUpper(s, h);
-		return known >= 0 ? known : WaveInfo.healerHp(s.getWave());
+		return PenanceDiagnostics.healerHpUpper(h, s.getWave());
 	}
 
 	/** Codes advise only between equally urgent targets; a future code entry never creates a wait. */
@@ -337,9 +505,29 @@ class HealerPlanner
 	{
 		int toSpawn = Math.max(0, WaveInfo.healersTotal(s.getWave()) - s.getHealersKilled() - healers.size());
 		int tick = s.getTick();
-		long short_ = healers.stream().filter(h -> h.poisonRemaining(tick) < hpLeft(h, s.getWave())).count();
-		return toSpawn + (int) short_;
+		int left = s.getTicksToCallChange();
+		if (left < 0 || s.getWaveTick() < 0)
+		{
+			long short_ = healers.stream().filter(h -> h.poisonRemaining(tick) < hpLeft(h, s.getWave())).count();
+			return toSpawn + (int) short_;
+		}
+		// The called food is only good until the call changes, so only what is due before then is
+		// kept (BA Boosts heal guide: use all of the called food; recorded 2026-12-17: 4-5 food idle
+		// in the first call with reserves waiting). Healers spawn one every 6 seconds: the wave's
+		// first group on schedule, then one for each reserve slot a kill has opened.
+		int seen = s.getHealersKilled() + healers.size();
+		int initialLeft = Math.max(0, WaveInfo.healersInitial(s.getWave()) - seen);
+		int openSlots = Math.max(0, Math.min(toSpawn - initialLeft, s.getHealersKilled()
+			- Math.max(0, seen - WaveInfo.healersInitial(s.getWave()))));
+		int spawnsDue = Math.min(initialLeft + openSlots, Math.max(0, (s.getWaveTick() % SPAWN_EVERY + left - 1) / SPAWN_EVERY));
+		// A refresh is due once the poison drops below 4, five hits after the food
+		long refreshDue = healers.stream().filter(h -> h.poisonRemaining(tick) < hpLeft(h, s.getWave())
+			&& h.getLastFoodTick() >= 0 && h.getLastFoodTick() + 5 * WaveInfo.POISON_INTERVAL_TICKS < tick + left).count();
+		return spawnsDue + (int) refreshDue;
 	}
+
+	/** Healers spawn one every 6 seconds. */
+	static final int SPAWN_EVERY = 10;
 
 	private static Instruction feed(PenanceView h, BaCall call, String why)
 	{

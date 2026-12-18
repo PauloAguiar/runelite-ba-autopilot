@@ -69,6 +69,39 @@ public class OutOfViewTest
 		assertTrue(snap(r).getUnseenPenance().isEmpty());
 	}
 
+	/** Recorded 2026-12-17: healers on a few HP at full poison stayed listed out of view for 35 seconds. */
+	@Test
+	public void anOutOfViewHealerItsPoisonHasKilledIsDead()
+	{
+		RoundLogic r = arena();
+		r.npcSpawned(7, PenanceType.HEALER, tick);
+		// Health bar 3/30 of wave 3's 37 HP: at most 3 HP. A poison hit of 4 was just seen on it.
+		r.hit(7, 4, false, true);
+		r.penance(7, PenanceType.HEALER, new WorldPoint(1, 2, 0), 3, 30, false);
+		r.npcDespawned(7, PenanceType.HEALER, 14);
+		step(r);
+		assertEquals(0, snap(r).getHealersKilled());
+		assertEquals(1, snap(r).getUnseenPenance().size());
+		// Slowest case: that 4 was the last at that strength, so 3 a hit from here. One hit is enough.
+		for (int i = 0; i < 6; i++) step(r);
+		assertTrue(snap(r).getUnseenPenance().isEmpty());
+		assertEquals(1, snap(r).getHealersKilled());
+	}
+
+	/** A healthy one out of view is still alive: only the timeout ends it. */
+	@Test
+	public void aHealthyOutOfViewHealerIsKept()
+	{
+		RoundLogic r = arena();
+		r.npcSpawned(7, PenanceType.HEALER, tick);
+		r.hit(7, 4, false, true);
+		r.penance(7, PenanceType.HEALER, new WorldPoint(1, 2, 0), 28, 30, false);
+		r.npcDespawned(7, PenanceType.HEALER, 14);
+		for (int i = 0; i < 30; i++) step(r);
+		assertEquals(1, snap(r).getUnseenPenance().size());
+		assertEquals(0, snap(r).getHealersKilled());
+	}
+
 	@Test
 	public void runnerTimeoutRemainsUncertainUntilItReturns()
 	{

@@ -24,7 +24,8 @@ public class HealerReserveReplayTest
 	public void latestQueenWaveFinishesTheWoundedInitialHealerWhileReservesWait() throws IOException
 	{
 		List<RoundReplay.Frame> frames = wave("2026-10-18_20-38-20-wave10.jsonl");
-		for (int tick : new int[]{3204, 3230, 3235})
+		// (At 3235 healer #2's poison, counted on its own rhythm, is already down to 3: its refresh comes first.)
+		for (int tick : new int[]{3204, 3230})
 		{
 			RoundReplay.Frame frame = at(frames, tick);
 			assertEquals("HEAL_SUPPORT", frame.raw.live.step);

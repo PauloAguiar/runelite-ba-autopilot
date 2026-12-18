@@ -137,11 +137,13 @@ public final class RoundInvariants
 					Snapshot s = frame.snapshot;
 					int futureTags = Math.max(0, WaveInfo.healersTotal(s.getWave()) - s.getHealersKilled() - s.alive(PenanceType.HEALER).size());
 					boolean justified = "heal.reserve".equals(frame.instruction.getTask()) && s.isListenFresh()
-						&& s.getListenCall() != null && s.count(s.getListenCall().getItemId()) > futureTags
+						&& s.getListenCall() != null && s.has(s.getListenCall().getItemId())
 						&& s.getHealersKilled() < WaveInfo.healersTotal(s.getWave()) - WaveInfo.healersInitial(s.getWave())
 						&& s.alive(PenanceType.HEALER).stream().mapToInt(PenanceView::getOrder).max().orElse(0) < WaveInfo.healersTotal(s.getWave())
 						&& !h.isUnseen() && s.walk(h.getTile()) <= 8;
 					// Finishing the healers: none is still to spawn, so no food is needed for first tags
+					// Spare food used up just before the call changes (spacing)
+					justified |= "heal.space".equals(frame.instruction.getTask()) && s.isListenFresh() && !h.isUnseen();
 					justified |= "heal.finish".equals(frame.instruction.getTask()) && s.isListenFresh() && !h.isUnseen()
 						&& futureTags == 0;
 					if (!justified) r.violations.add("full poison: tick " + frame.raw.t + ": " + frame.instruction.getHeadline());
@@ -160,10 +162,15 @@ public final class RoundInvariants
 			if (s.getRole() != Role.HEALER || !s.isListenFresh() || s.getListenCall() == null
 				|| !s.has(s.getListenCall().getItemId()) || !(step == Step.HEAL_FEED || step == Step.HEAL_WAIT
 				|| step == Step.HEAL_SUPPORT || step == Step.HEAL_TAKE_FOOD)) continue;
-			int lowest = s.alive(PenanceType.HEALER).stream().mapToInt(h -> h.nextPoisonHit(s.getTick())).min().orElse(4);
+			// A weakening poison that still kills the healer may be left alone (or fed, when that is
+			// clearly quicker): only one it won't kill must be refreshed
+			int lowest = s.alive(PenanceType.HEALER).stream()
+				.filter(h -> !(h.nextPoisonHit(s.getTick()) > 0 && h.poisonRemainingMin(s.getTick())
+					>= com.bautopilot.baautopilot.state.PenanceDiagnostics.healerHpUpper(h, s.getWave())))
+				.mapToInt(h -> h.nextPoisonHit(s.getTick())).min().orElse(4);
 			if (lowest >= 4) continue;
 			boolean correct = step == Step.HEAL_FEED && s.alive(PenanceType.HEALER).stream()
-				.anyMatch(h -> h.getNpcIndex() == frame.instruction.getTarget().getId() && h.nextPoisonHit(s.getTick()) == lowest);
+				.anyMatch(h -> h.getNpcIndex() == frame.instruction.getTarget().getId() && h.nextPoisonHit(s.getTick()) <= lowest);
 			if (!correct) r.violations.add("weakest poison: tick " + frame.raw.t + ": " + frame.instruction.getHeadline());
 		}
 	}

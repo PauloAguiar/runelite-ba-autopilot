@@ -113,7 +113,7 @@ public class Planner
 		{
 			work = QueenHealerPlanner.plan(acting, work);
 		}
-		work = explainGate(s, acting, work);
+		work = explainGate(s, acting, work, c);
 		// With the Queen out, the egg chain beats calls: a call only goes first while you're waiting
 		if (call != null && queenPhase && work.getStep() != Step.QUEEN_WAIT)
 		{
@@ -153,12 +153,18 @@ public class Planner
 		return s.toBuilder().listenCall(null).build();
 	}
 
-	private static Instruction explainGate(Snapshot s, Snapshot acting, Instruction work)
+	private static Instruction explainGate(Snapshot s, Snapshot acting, Instruction work, Settings c)
 	{
 		BaCall last = s.getListenCall();
 		if (last == null || s.isListenFresh())
 		{
 			return work;
+		}
+		Instruction guess = c.isHealerGuessFood() && acting.getListenCall() == null && WAIT_STEPS.contains(work.getStep())
+			? HealerPlanner.guess(s, last) : null;
+		if (guess != null)
+		{
+			return guess;
 		}
 		String partner = s.getRole().partner().getLabel().toLowerCase();
 		if (acting.getListenCall() == null && WAIT_STEPS.contains(work.getStep()))
