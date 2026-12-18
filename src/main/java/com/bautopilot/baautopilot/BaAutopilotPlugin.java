@@ -36,6 +36,7 @@ import com.google.inject.Provides;
 import java.awt.Color;
 import java.util.List;
 import javax.swing.SwingUtilities;
+import java.util.stream.Collectors;
 import javax.inject.Inject;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
@@ -244,6 +245,8 @@ public class BaAutopilotPlugin extends Plugin
 		tutorialInventoryOverlay.setShown(() -> tutorialShown);
 
 		panel = new BaAutopilotPanel();
+		panel.setDescriptions(configManager.getConfigDescriptor(config).getItems().stream()
+			.collect(Collectors.toMap(d -> d.getItem().keyName(), d -> d.getItem().description())));
 		panel.setOnOption((key, value) -> configManager.setConfiguration(BaAutopilotConfig.GROUP, key, value));
 		panel.setOnTutorialChoice(t -> clientThread.invoke(() -> tutorialSteps.select(t)));
 		panel.setOnTutorial(on -> clientThread.invoke(() ->

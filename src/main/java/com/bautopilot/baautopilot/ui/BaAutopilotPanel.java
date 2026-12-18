@@ -28,7 +28,9 @@ import java.awt.Insets;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
@@ -53,6 +55,8 @@ public class BaAutopilotPanel extends PluginPanel
 {
 	private final Map<Role, JLabel> progress = new EnumMap<>(Role.class);
 	private final List<Consumer<BaAutopilotConfig>> readers = new ArrayList<>();
+	/** Each setting's controls, to show its config description as their tooltip. */
+	private final Map<String, List<JComponent>> tips = new HashMap<>();
 	private BiConsumer<String, Object> onOption = (key, value) -> { };
 	/** Config refreshes must not write options back or rebuild expanded sections. */
 	private boolean syncing;
@@ -291,20 +295,16 @@ public class BaAutopilotPanel extends PluginPanel
 				advanced.addContent(toggle("baitCounts", "Bait counts on tiles", BaAutopilotConfig::baitCounts));
 				break;
 			case COLLECTOR:
-				body.add(number("collectorLoadAt", "Blue-call batch", 1, 20, BaAutopilotConfig::collectorLoadAt,
-					"Useful eggs held in inventory and bag; a preference for loading during blue calls"));
+				body.add(number("collectorLoadAt", "Blue-call batch", 1, 20, BaAutopilotConfig::collectorLoadAt));
 				body.add(Box.createVerticalStrut(5));
-				body.add(number("queenEggBatch", "Queen yellow batch", 1, 8, BaAutopilotConfig::queenEggBatch,
-					"Yellow eggs to gather before passing the batch to one Healer"));
+				body.add(number("queenEggBatch", "Queen yellow batch", 1, 8, BaAutopilotConfig::queenEggBatch));
 				body.add(Box.createVerticalStrut(5));
-				body.add(number("queenEggBuffer", "Queen reserve eggs", 0, 8, BaAutopilotConfig::queenEggBuffer,
-					"Extra yellows held until the first batch's omegas are fired and the Queen survives"));
+				body.add(number("queenEggBuffer", "Queen reserve eggs", 0, 8, BaAutopilotConfig::queenEggBuffer));
 				advanced.addContent(toggle("queenSingleLoads", "One omega at a time", BaAutopilotConfig::queenSingleLoads));
 				advanced.addContent(toggle("colourEggs", "Colour egg names and spots", BaAutopilotConfig::colourEggs));
 				break;
 			default:
-				body.add(number("healTeammateBelow", "Heal below (%)", 10, 95, BaAutopilotConfig::healTeammateBelow,
-					"Teammate healing threshold during ordinary waves"));
+				body.add(number("healTeammateBelow", "Heal below (%)", 10, 95, BaAutopilotConfig::healTeammateBelow));
 				advanced.addContent(choice("healCodeSet", "Timing guide", HealCodeSet.values(), BaAutopilotConfig::healCodeSet));
 				advanced.addContent(toggle("poisonOutline", "Poison level outlines", BaAutopilotConfig::poisonOutline));
 				advanced.addContent(toggle("healerTable", "Show Penance Healer table", BaAutopilotConfig::healerTable));
@@ -325,10 +325,8 @@ public class BaAutopilotPanel extends PluginPanel
 	private JComponent generalOptions()
 	{
 		CollapsibleSection general = advanced("general.advanced", "General & display");
-		general.addContent(number("retreatBelow", "Retreat below (%)", 5, 80, BaAutopilotConfig::retreatBelow,
-			"Retreat threshold for non-Healer roles"));
-		general.addContent(number("callWarning", "Warn before call (s)", 0, 5, BaAutopilotConfig::callWarning,
-			"Seconds before the next call to tint amber and count down on your horn; 0 is off"));
+		general.addContent(number("retreatBelow", "Retreat below (%)", 5, 80, BaAutopilotConfig::retreatBelow));
+		general.addContent(number("callWarning", "Warn before call (s)", 0, 5, BaAutopilotConfig::callWarning));
 		general.addContent(toggle("skipCoveredCalls", "Skip calls a teammate made", BaAutopilotConfig::skipCoveredCalls));
 		general.addContent(toggle("queenStack", "Team stacks at Queen cannon", BaAutopilotConfig::queenStack));
 		general.addContent(toggle("compactHud", "Compact instruction box", BaAutopilotConfig::compactHud));
@@ -350,6 +348,7 @@ public class BaAutopilotPanel extends PluginPanel
 		control.getAccessibleContext().setAccessibleName(text);
 		control.addActionListener(event -> option(key, control.isSelected()));
 		readers.add(config -> control.setSelected(read.apply(config)));
+		tip(key, control);
 		return control;
 	}
 
@@ -362,18 +361,19 @@ public class BaAutopilotPanel extends PluginPanel
 		control.setMaximumSize(new Dimension(Integer.MAX_VALUE, 26));
 		control.addActionListener(event -> option(key, control.getSelectedItem()));
 		readers.add(config -> control.setSelectedItem(read.apply(config)));
+		JLabel caption = label(text);
+		tip(key, caption, control);
 		JPanel field = column();
-		field.add(label(text));
+		field.add(caption);
 		field.add(Box.createVerticalStrut(3));
 		field.add(control);
 		return field;
 	}
 
-	private JComponent number(String key, String text, int min, int max, Function<BaAutopilotConfig, Integer> read, String hint)
+	private JComponent number(String key, String text, int min, int max, Function<BaAutopilotConfig, Integer> read)
 	{
 		JSpinner control = new JSpinner(new SpinnerNumberModel(min, min, max, 1));
 		control.setName(key);
-		control.setToolTipText(hint);
 		control.getAccessibleContext().setAccessibleName(text);
 		control.setPreferredSize(new Dimension(58, 25));
 		control.setBorder(new LineBorder(Style.BORDER));
@@ -390,12 +390,35 @@ public class BaAutopilotPanel extends PluginPanel
 		JPanel row = Style.transparentPanel(new BorderLayout(6, 0));
 		JLabel caption = label(text);
 		caption.setLabelFor(control);
-		caption.setToolTipText(hint);
+		tip(key, caption, control);
 		row.add(caption, BorderLayout.CENTER);
 		row.add(control, BorderLayout.EAST);
 		row.setAlignmentX(LEFT_ALIGNMENT);
 		row.setMaximumSize(new Dimension(Integer.MAX_VALUE, 25));
 		return row;
+	}
+
+	private void tip(String key, JComponent... controls)
+	{
+		tips.computeIfAbsent(key, k -> new ArrayList<>()).addAll(Arrays.asList(controls));
+	}
+
+	/** Every setting's config description (key to text) as the tooltip of its controls. */
+	public void setDescriptions(Map<String, String> descriptions)
+	{
+		tips.forEach((key, controls) ->
+		{
+			String text = descriptions.get(key);
+			String tip = text == null || text.isEmpty() ? null
+				: "<html><body style='width:200px'>" + Style.escape(text) + "</body></html>";
+			controls.forEach(c -> c.setToolTipText(tip));
+		});
+	}
+
+	/** The settings that have controls here. */
+	java.util.Set<String> settingKeys()
+	{
+		return tips.keySet();
 	}
 
 	private void option(String key, Object value)

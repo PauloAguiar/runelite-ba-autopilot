@@ -25,6 +25,30 @@ import static org.junit.Assert.*;
 
 public class BaAutopilotPanelTest
 {
+	/** Every switch, dropdown and number shows its setting's config description, as RuneLite's config panel does. */
+	@Test public void everySettingShowsItsConfigDescriptionAsATooltip() throws Exception
+	{
+		Map<String, String> descriptions = new java.util.HashMap<>();
+		for (java.lang.reflect.Method m : BaAutopilotConfig.class.getMethods())
+		{
+			net.runelite.client.config.ConfigItem item = m.getAnnotation(net.runelite.client.config.ConfigItem.class);
+			if (item != null) descriptions.put(item.keyName(), item.description());
+		}
+		SwingUtilities.invokeAndWait(() ->
+		{
+			BaAutopilotPanel panel = new BaAutopilotPanel();
+			panel.setDescriptions(descriptions);
+			for (String key : panel.settingKeys())
+			{
+				assertFalse(key, descriptions.getOrDefault(key, "").isEmpty());
+				assertNotNull(key, ((javax.swing.JComponent) named(panel, key)).getToolTipText());
+			}
+			assertTrue(((javax.swing.JComponent) named(panel, "queenSingleLoads")).getToolTipText()
+				.contains("Stand two tiles south of the hopper"));
+			assertTrue(panel.settingKeys().contains("retreatBelow"));
+		});
+	}
+
 	@Test public void defenderDropdownDefaultsToSafetyFirstAndOffersNoSafetyVariants() throws Exception
 	{
 		SwingUtilities.invokeAndWait(() ->
