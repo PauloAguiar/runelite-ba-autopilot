@@ -1180,16 +1180,21 @@ public class PlannerTest
 	@Test
 	public void defenderTopsUpALowBaitKindWhenTheTrapCopes()
 	{
-		// Recorded waves 5-9: up to 118 ticks without the called bait
+		// Recorded waves 5-9: up to 118 ticks without the called bait. Wave 3 has 4 runners and the
+		// trap holds 3 good food: more will be needed, so the reserve is worth a trip
 		WorldPoint trap = ArenaTiles.trapFood(3);
 		Snapshot.SnapshotBuilder s = base(Role.DEFENDER, 3).listenCall(BaCall.BAIT_WORMS).waveTick(120).playerTile(trap)
 			.trapCharges(2).hasHammer(true).logsTaken(4)
 			.inventory(ImmutableMap.of(BaCall.BAIT_WORMS.getItemId(), 5, BaCall.BAIT_TOFU.getItemId(), 4, BaCall.BAIT_CRACKERS.getItemId(), 1))
-			.groundItems(ImmutableList.of(new GroundItemView(BaCall.BAIT_WORMS.getItemId(), trap, 4, true, 5),
+			.groundItems(ImmutableList.of(new GroundItemView(BaCall.BAIT_WORMS.getItemId(), trap, 3, true, 5),
 				new GroundItemView(BaCall.BAIT_WORMS.getItemId(), ArenaTiles.mainstack(3), 4, true, 5)));
 		Instruction top = plan(s.build());
 		assertEquals(Step.DEF_TAKE_BAIT, top.getStep());
 		assertTrue(top.getHeadline(), top.getHeadline().contains("Take-Crackers"));
+		// A good food on the trap for every runner left: nothing more gets dropped, so no trip
+		// (recorded 2026-12-17, waves 1-2: sent to the machine right after the pattern)
+		Instruction covered = plan(s.groundItems(ImmutableList.of(new GroundItemView(BaCall.BAIT_WORMS.getItemId(), trap, 4, true, 5))).build());
+		assertTrue(covered.getHeadline(), covered.getStep() != Step.DEF_TAKE_BAIT);
 		// Three runners out and only 4 bait on the trap... with 2 charges it can't take them all: stay
 		Snapshot busy = s.penance(ImmutableList.of(npc(3, PenanceType.RUNNER, 30, 60), npc(4, PenanceType.RUNNER, 31, 60),
 			npc(5, PenanceType.RUNNER, 32, 60))).build();
@@ -1317,11 +1322,18 @@ public class PlannerTest
 		assertEquals(Step.DEF_STEP, ins.getStep());
 		assertEquals(ArenaTiles.trapStep(3), ins.getTarget().getTile());
 
-		// With the call timer known, wait for the slow multi-kill mark: 27, 21, 15, 9 or 3 seconds.
-		// 2 ticks into the call (28.8 s): 3 ticks to the 27 s mark
-		Instruction hold = plan(s.toBuilder().ticksToCallChange(48).build());
+		// With the call timer known, wait for the slow multi-kill window: call ticks 2-5 of every 10.
+		// At the start of the call: 2 ticks to the window, at 29 s on the timer
+		Instruction hold = plan(s.toBuilder().ticksToCallChange(50).build());
 		assertEquals(Step.DEF_HOLD, hold.getStep());
-		assertTrue(hold.getHeadline(), hold.getHeadline().contains("27s"));
+		assertEquals("Step off at 29s", hold.getHeadline());
+		assertEquals(2, hold.getCountdown());
+		assertEquals(0, ins.getCountdown());
+		// The whole window says step: 2, 3 and 4 ticks into the call too
+		for (int left : new int[]{48, 47, 46})
+		{
+			assertEquals(Step.DEF_STEP, plan(s.toBuilder().ticksToCallChange(left).build()).getStep());
+		}
 		// Trap down to 1 charge under the stack, tools in hand: fix it now
 		Snapshot worn = s.toBuilder().trapCharges(1).ticksToCallChange(48).build();
 		Instruction fix = plan(worn);
@@ -1329,9 +1341,9 @@ public class PlannerTest
 		// On the mark (35 ticks in = 9 s): step
 		assertEquals(Step.DEF_STEP, plan(s.toBuilder().ticksToCallChange(15).build()).getStep());
 		// 47 ticks in: the next mark is the next call's 27 s, not -3 s
-		assertTrue(plan(s.toBuilder().ticksToCallChange(3).build()).getHeadline().contains("27s"));
-		// Just past it (36 ticks in): hold for the 3 s mark
-		assertTrue(plan(s.toBuilder().ticksToCallChange(14).build()).getHeadline().contains("3s"));
+		assertEquals("Step off at 29s", plan(s.toBuilder().ticksToCallChange(3).build()).getHeadline());
+		// Just past the window (36 ticks in): hold for the next one, at 5 s
+		assertEquals("Step off at 5s", plan(s.toBuilder().ticksToCallChange(14).build()).getHeadline());
 	}
 
 	// ------------------------------------------------------------------ healer

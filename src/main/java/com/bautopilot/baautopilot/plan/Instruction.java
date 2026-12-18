@@ -20,6 +20,12 @@ public class Instruction
 	/** Safe pickups from the selected ground pile, after capacity and timing limits. */
 	@Builder.Default
 	int pickupCount = 1;
+	/**
+	 * A tick countdown to act on: ticks left, 0 = act now, -1 = none. Drawn large in the scene,
+	 * on the tile to click (the Defender's 1-tick step).
+	 */
+	@Builder.Default
+	int countdown = -1;
 	/** Planned bad Defender bait stays purple across movement, labels and opening calls. */
 	boolean badBait;
 	/** The target ground item is under another item on its pile: right-click the pile and choose Take. */

@@ -38,15 +38,28 @@ class DefenderPlanner
 	static final int PASSING_BAD = 2;
 	/** The pattern is a first-call job; after this it is maintenance only. */
 	static final int PATTERN_DEADLINE_TICKS = WaveInfo.TICKS_PER_CALL;
-	/**
-	 * Slow multi-kill (BA Torso / Level 5 guide): runners leave their cave at 30, 24, 18, 12 and 6
-	 * seconds on the call timer; step off the trap food at 27, 21, 15, 9 or 3, so the whole stack
-	 * eats together. 6 seconds = 10 ticks, the first mark 3 seconds (5 ticks) into the call.
-	 */
+	/** The runners' cycle: 6 seconds = 10 ticks, in step with the call timer. */
 	static final int STEP_OFF_EVERY = 10;
 	/** Logs taken in the opening trip (both log spawns lie together by the mainstack). */
 	static final int OPENING_LOGS = 2;
-	static final int STEP_OFF_OFFSET = 5;
+	/**
+	 * Slow multi-kill: the first runner eats alone, the rest must then notice their food is gone
+	 * after their random-walk tick (call tick 4 of every 10) and before their cycle restarts (9), or
+	 * they wander off; they all re-target on the next tick 2 and eat together. So the first eat
+	 * belongs on call ticks 5-8 (Henke's runner notes; recorded: eat on 8 killed a stack of five,
+	 * eats on 1 and 3 killed one runner each). The eat comes three ticks after the tick STEP is
+	 * shown on, so STEP shows on call ticks 2-5.
+	 */
+	static final int SLOW_STEP_FROM = 2;
+	static final int SLOW_STEP_TICKS = 4;
+	/**
+	 * 1-tick multi-kill: the whole stack eats on the runners' multi-kill tick, call tick 2 of every
+	 * 10 (all 12 recorded same-tick multi-kills). A waiting runner eats the tick after you're seen
+	 * off the food (37 of 49 recorded step-offs), and your step shows two ticks after the tick the
+	 * STEP is displayed on (recorded 2026-12-17, 8 of 8 releases: STEP shown on call tick 0, off the
+	 * tile on 2, first eat on 3, one tick late). So STEP is shown on call tick 9 of every 10.
+	 */
+	static final int ONE_TICK_CLICK = 9;
 	/** Give late or unconfirmed arrivals one runner cycle before releasing a ready batch. */
 	static final int MAX_STACK_WAIT = STEP_OFF_EVERY;
 
@@ -84,7 +97,7 @@ class DefenderPlanner
 		out.removeIf(p -> !List.of("def.repair", "def.fix", "def.trapfood", "def.last", "def.step", "def.guard").contains(p.getTask())
 			&& !(p.getInstruction().getStep() == Step.DEF_DROP && food.equals(p.getInstruction().getTarget().getTile())));
 		if (out.isEmpty())
-			out.add(Candidate.of(Tier.TIME_CRITICAL, "def.guard", hold(s, approaching(s, food))).withDeadline(0));
+			out.add(Candidate.of(Tier.TIME_CRITICAL, "def.guard", hold(s, c, approaching(s, food))).withDeadline(0));
 		return out;
 	}
 
@@ -106,7 +119,7 @@ class DefenderPlanner
 			out.add(Candidate.task(Tier.TIME_CRITICAL, "def.stock", stockUp(s, call)).withDeadline(callLeft));
 		}
 		// Cleanup must not pull the defender away from an unfinished or broken main setup.
-		Candidate relure = relure(s, call, wave);
+		Candidate relure = relure(s, call, wave, c);
 		if (relure != null)
 		{
 			out.add(relure);
@@ -124,7 +137,7 @@ class DefenderPlanner
 			out.removeIf(p -> !"def.repair".equals(p.getTask()));
 			return out;
 		}
-		Candidate singleton = c.isDefenderMultiKill() ? releaseSingleton(s, wave) : null;
+		Candidate singleton = c.isDefenderMultiKill() ? releaseSingleton(s, wave, c) : null;
 		if (singleton != null)
 		{
 			out.add(singleton);
@@ -197,7 +210,11 @@ class DefenderPlanner
 		}
 		// Keep a reserve of every bait kind: the call rotates through all three (recorded waves 5-9:
 		// 20-118 ticks without the called bait)
-		Instruction reserve = topUpBait(s, call);
+		// ... but not while the trap already holds a good food for every runner left: nothing
+		// more will be dropped this wave (recorded 2026-12-17, waves 1-2: sent to the machine right
+		// after the pattern, with 4 good food down for 2-3 runners)
+		boolean covered = goodAt(s, ArenaTiles.trapFood(wave)) >= WaveInfo.runnersTotal(wave) - s.getRunnersKilled();
+		Instruction reserve = covered ? null : topUpBait(s, call);
 		if (reserve != null)
 		{
 			out.add(Candidate.task(Tier.MAINTENANCE, "def.reserve", reserve));
@@ -262,25 +279,33 @@ class DefenderPlanner
 		}
 
 		boolean waited = stackWait(s) >= MAX_STACK_WAIT;
-		if (onFood && readyRunners(s) >= 2 && s.getTrapCharges() == 2
-			&& (approaching(s, trapFood) == 0 || waited || releasePending))
+		boolean oneTick = settings.isDefenderOneTick();
+		// 1-tick: one release is one stack, so it waits for every runner on its way (recorded
+		// 2026-12-17: the count started with runners still 4-10 tiles out)
+		if (onFood && readyRunners(s) >= 2 && s.getTrapCharges() >= releaseCharges(settings)
+			&& (approaching(s, trapFood) == 0 || !oneTick && (waited || releasePending)))
 		{
-			int wait = releasePending ? 0 : ticksToStepOff(s);
+			// A missed step waits for the method's next chance: a late step scatters the stack
+			int wait = oneTick ? ticksToOneTick(s) : ticksToStepOff(s);
+			// Both methods count down in ticks on the tile to click; only the tick they aim at differs
 			out.add(Candidate.of(Tier.TIME_CRITICAL, "def.step", wait == 0
 				? Instruction.builder()
 					.step(Step.DEF_STEP)
-					.headline("Step one tile south: let them eat")
-					.detail(readyRunners(s) + " runners ready, trap has 2 charges. Step back on after the kill"
+					.headline("Step off now")
+					.detail(readyRunners(s) + " runners ready, trap has " + s.getTrapCharges() + " charge(s). Step back on after the kill"
 						+ (approaching(s, trapFood) > 0 ? "; handle late or out-of-view runners in the next batch" : ""))
-					.target(Target.tile(ArenaTiles.trapStep(wave), "Step"))
+					.target(Target.tile(ArenaTiles.trapStep(wave), "STEP"))
+					.countdown(0)
 					.urgency(Urgency.HIGH)
 					.build()
 				: Instruction.builder()
 					.step(Step.DEF_HOLD)
-					.headline("Stay on the food: step off at " + stepOffSecond(s) + "s")
-					.detail(stacked.size() + " runners stacked. Step south when the call timer reads "
-						+ stepOffSecond(s) + " (in " + wait + " ticks), so they all eat together")
-					.target(Target.tile(trapFood, "Hold here"))
+					.headline("Step off at " + stepOffSecond(s, wait) + "s")
+					.detail(stacked.size() + " runners stacked. Click the marked tile south of you when the count reaches STEP, "
+						+ (oneTick ? "so they all eat on the same tick and one trap charge kills them"
+							: "which stays up for " + SLOW_STEP_TICKS + " ticks: the first runner eats, then the rest eat together"))
+					.target(Target.tile(trapFood, "Step in " + wait))
+					.countdown(wait)
 					.urgency(wait <= 2 ? Urgency.HIGH : Urgency.NORMAL)
 					.build()).withDeadline(wait));
 			return;
@@ -289,8 +314,8 @@ class DefenderPlanner
 		// A fix uses a log whatever the charges, so at 1 charge it only pays with a stack waiting
 		// (a stack step needs both charges) or a log to spare; otherwise let the trap take its
 		// second runner and fix it broken (guide: "we want the trap to be fully broken")
-		if (s.getTrapCharges() == 1 && (stacked.size() >= 2
-			|| s.isHasHammer() && s.has(BaIds.LOGS) && s.count(BaIds.LOGS) > logsNeeded(s, wave)))
+		if (s.getTrapCharges() == 1 && (stacked.size() >= 2 && !oneTick
+			|| s.isHasHammer() && s.has(BaIds.LOGS) && s.count(BaIds.LOGS) > logsNeeded(s, wave, settings)))
 		{
 			if (!s.isHasHammer() || !s.has(BaIds.LOGS))
 			{
@@ -336,7 +361,7 @@ class DefenderPlanner
 		}
 		Tier guard = runnersOut && !trapCopes(s, trapFood) ? Tier.MAINTENANCE : Tier.IDLE;
 		out.add(Candidate.of(guard, "def.guard", onFood
-			? hold(s, approaching(s, trapFood))
+			? hold(s, settings, approaching(s, trapFood))
 			: Instruction.builder()
 				.step(Step.DEF_STAND)
 				.headline("Stand on the trap food")
@@ -375,7 +400,7 @@ class DefenderPlanner
 			return;
 		}
 		// A spare log can restore the worn trap early; otherwise use both charges before repairing.
-		if (s.getTrapCharges() == 1 && s.isHasHammer() && s.count(BaIds.LOGS) > logsNeeded(s, wave))
+		if (s.getTrapCharges() == 1 && s.isHasHammer() && s.count(BaIds.LOGS) > logsNeeded(s, wave, settings))
 		{
 			out.add(Candidate.of(Tier.TIME_CRITICAL, "def.fix", repair(s)).withDeadline(0));
 			return;
@@ -406,10 +431,14 @@ class DefenderPlanner
 				: p.getTile() == null || ArenaTiles.distance(p.getTile(), food) > RELEASE_RADIUS)).count();
 	}
 
-	private static Instruction hold(Snapshot s, long incoming)
+	private static Instruction hold(Snapshot s, Settings c, long incoming)
 	{
-		String detail = s.getTrapCharges() < 0 ? "Trap charges are unknown. Confirm 2 charges before releasing a stack"
-			: s.getTrapCharges() < 2 ? "Trap has " + s.getTrapCharges() + " charge(s). A multi-kill needs 2; repair before releasing a stack"
+		int charges = releaseCharges(c);
+		String detail = s.getTrapCharges() < 0 ? "Trap charges are unknown. Confirm " + charges + " before releasing a stack"
+			: s.getTrapCharges() < charges ? "Trap has " + s.getTrapCharges() + " charge(s). A multi-kill needs " + charges
+				+ "; repair before releasing a stack"
+			: incoming > 0 && c.isDefenderOneTick() ? incoming + " runner(s) still on the way or just out of view."
+				+ " The step count starts once they are all beside the food"
 			: incoming > 0 ? incoming + " runner(s) still approaching or out of view. Give them up to "
 				+ Math.max(0, MAX_STACK_WAIT - stackWait(s)) + " more ticks once a runner is ready, then release the gathered batch"
 			: "Wait for at least two runners to gather beside the food. Keep holding until the stack is ready";
@@ -419,7 +448,7 @@ class DefenderPlanner
 	}
 
 	/** Release the last member of the main group, including when only deferred outliers remain. */
-	private static Candidate releaseSingleton(Snapshot s, int wave)
+	private static Candidate releaseSingleton(Snapshot s, int wave, Settings c)
 	{
 		WorldPoint food = ArenaTiles.trapFood(wave);
 		List<PenanceView> alive = s.alive(PenanceType.RUNNER);
@@ -430,7 +459,9 @@ class DefenderPlanner
 		}
 		boolean last = s.getRunnersKilled() + s.getUncertainRunners() + alive.size() >= WaveInfo.runnersTotal(wave)
 			&& alive.stream().noneMatch(PenanceView::isUnseen) && approaching(s, food) == 0;
-		if (!last && stackWait(s) < MAX_STACK_WAIT)
+		// 1-tick keeps a lone runner waiting for the rest of its stack (recorded 2026-12-17: "let
+		// the waiting runner eat" with three more on their way)
+		if (!last && (c.isDefenderOneTick() || stackWait(s) < MAX_STACK_WAIT))
 		{
 			return null;
 		}
@@ -501,32 +532,51 @@ class DefenderPlanner
 		return Candidate.task(runnersOut && opening ? Tier.TIME_CRITICAL : Tier.MAINTENANCE, "def.tools", tools);
 	}
 
-	/** Ticks until the next step-off mark on the call timer; 0 when the timer is unknown (step now). */
-	static int ticksToStepOff(Snapshot s)
+	/** Trap charges a stack release needs: both for the slow multi-kill, one for the 1-tick method. */
+	static int releaseCharges(Settings c)
 	{
-		int into = s.ticksIntoCall();
-		if (into < 0)
-		{
-			return 0;
-		}
-		return Math.floorMod(STEP_OFF_OFFSET - into, STEP_OFF_EVERY);
+		return c.isDefenderOneTick() ? 1 : 2;
 	}
 
-	/** The call timer's seconds at the next step-off mark (27, 21, 15, 9 or 3). */
-	static int stepOffSecond(Snapshot s)
+	/** Ticks until the tick to click the 1-tick step-off; 0 when the call timer is unknown (step now). */
+	static int ticksToOneTick(Snapshot s)
 	{
-		// The next mark can fall in the next call (27s on its timer, not -3s on this one)
-		int at = (Math.max(0, s.ticksIntoCall()) + ticksToStepOff(s)) % WaveInfo.TICKS_PER_CALL;
+		int into = s.ticksIntoCall();
+		return into < 0 ? 0 : Math.floorMod(ONE_TICK_CLICK - into, STEP_OFF_EVERY);
+	}
+
+	/** The call timer's seconds when a step {@code wait} ticks from now is due (it can fall in the next call). */
+	static int stepOffSecond(Snapshot s, int wait)
+	{
+		int at = (Math.max(0, s.ticksIntoCall()) + wait) % WaveInfo.TICKS_PER_CALL;
 		return (int) Math.round((WaveInfo.TICKS_PER_CALL - at) * 0.6);
 	}
 
+	/** Ticks until the slow method's step window opens; 0 inside it, or when the call timer is unknown (step now). */
+	static int ticksToStepOff(Snapshot s)
+	{
+		int into = s.ticksIntoCall();
+		int since = into < 0 ? 0 : Math.floorMod(into - SLOW_STEP_FROM, STEP_OFF_EVERY);
+		return since < SLOW_STEP_TICKS ? 0 : STEP_OFF_EVERY - since;
+	}
+
 	/** Logs still needed: one fix (2 charges) per two runners the trap's charges don't cover. */
-	static int logsNeeded(Snapshot s, int wave)
+	static int logsNeeded(Snapshot s, int wave, Settings c)
 	{
 		int left = Math.max(0, WaveInfo.runnersTotal(wave) - s.getRunnersKilled());
 		// Charges not seen yet: the trap starts full
 		int uncovered = Math.max(0, left - (s.getTrapCharges() < 0 ? 2 : s.getTrapCharges()));
-		return (uncovered + 1) / 2;
+		if (!c.isDefenderMultiKill() || !c.isDefenderOptimizeLogs())
+		{
+			return (uncovered + 1) / 2;
+		}
+		// Multikills: a release kills a whole stack and leaves the trap broken, so each further stack
+		// needs one repair. Runners come as the wave's first group, then the rest once that group
+		// dies (recorded 2026-12-17, waves 1-10: at most one repair a wave). The trap as it stands
+		// covers the next release when it has the charges that method needs
+		int stacks = (left + WaveInfo.runnersInitial(wave) - 1) / Math.max(1, WaveInfo.runnersInitial(wave));
+		boolean ready = s.getTrapCharges() < 0 || s.getTrapCharges() >= releaseCharges(c);
+		return Math.max(0, stacks - (ready ? 1 : 0));
 	}
 
 	/** Runners walk about a tile a tick: ticks until the nearest one in view reaches the trap food. */
@@ -610,11 +660,11 @@ class DefenderPlanner
 	 * was ~15 tiles south of the trap, didn't. So: start as soon as it's 2 tiles south of the trap
 	 * food, get ahead of it (north), drop within 3 tiles, then let it eat before dropping another.
 	 */
-	private static Candidate relure(Snapshot s, BaCall call, int wave)
+	private static Candidate relure(Snapshot s, BaCall call, int wave, Settings c)
 	{
 		WorldPoint food = ArenaTiles.trapFood(wave);
 		List<PenanceView> alive = s.alive(PenanceType.RUNNER);
-		int repairs = logsNeeded(s, wave);
+		int repairs = logsNeeded(s, wave, c);
 		if (wave < 1 || wave > 10 || call == null || !s.isListenFresh() || s.getWaveTick() < PATTERN_DEADLINE_TICKS
 			|| s.getTrapCharges() <= 0 || goodAt(s, food) < TRAP_FOOD_MIN
 			|| (repairs > 0 && (!s.isHasHammer() || !s.has(BaIds.LOGS)))
@@ -864,9 +914,9 @@ class DefenderPlanner
 		// 2026-10-17). Only 2 lie out at a time; they respawn 7-10 ticks after pickup. Once repairs
 		// have started, one more only if you run out
 		int logs = s.count(BaIds.LOGS);
-		int need = logsNeeded(s, wave);
+		int need = logsNeeded(s, wave, settings);
 		boolean opening = s.getLogsTaken() <= logs;
-		int wantLogs = logTarget(s, wave);
+		int wantLogs = logTarget(s, wave, settings);
 		boolean needLog = logs < wantLogs || (logs == 0 && (need > 0 || forRepair));
 		boolean needHammer = !s.isHasHammer() && (need > 0 || forRepair || logs > 0);
 		Target committed = rememberedTarget(s, logsFirst ? "def.pattern" : forRepair ? "def.repair" : "def.tools");
@@ -1096,6 +1146,16 @@ class DefenderPlanner
 			return stockUp(s, call);
 		}
 		ObjectView machine = s.nearestObject(BaIds.DEFENDER_MACHINE);
+		// Bait is good only if dropped under its call. When the call changes before you could take
+		// it and get back to the trap (recorded 2026-12-17: "Take 4 Crackers" with 8 ticks left, then
+		// a second trip for the new call), Stock-Up needs no call and covers the next one
+		if (machine != null && Planner.overlapsCallChange(s, Planner.reachTicks(s.walk(machine.getTile()))
+			+ (ArenaTiles.distance(machine.getTile(), ArenaTiles.trapFood(s.getWave())) + 1) / 2))
+		{
+			return stockUp(s, call).toBuilder().detail("The call changes in " + s.getTicksToCallChange()
+				+ " ticks, before you could take " + call.getItemName() + " and drop it. Stock-Up fills your inventory"
+				+ " with all three baits in one click, ready for the next call").build();
+		}
 		String what = good > 0 && bad > 0
 			? good + " " + call.getItemName() + " + " + bad + " other bait"
 			: good > 0 ? good + " " + call.getItemName() : bad + " bait of another kind";
@@ -1127,17 +1187,17 @@ class DefenderPlanner
 		return Math.max(now, landed == null ? 0 : landed);
 	}
 
-	private static int logTarget(Snapshot s, int wave)
+	private static int logTarget(Snapshot s, int wave, Settings c)
 	{
-		int need = logsNeeded(s, wave);
+		int need = logsNeeded(s, wave, c);
 		return s.getLogsTaken() <= s.count(BaIds.LOGS) ? need : Math.min(OPENING_LOGS, need);
 	}
 
-	static boolean toolsReady(Snapshot s)
+	static boolean toolsReady(Snapshot s, Settings c)
 	{
 		int logs = s.count(BaIds.LOGS);
-		return logs >= logTarget(s, s.getWave())
-			&& (s.isHasHammer() || logsNeeded(s, s.getWave()) == 0 && logs == 0);
+		return logs >= logTarget(s, s.getWave(), c)
+			&& (s.isHasHammer() || logsNeeded(s, s.getWave(), c) == 0 && logs == 0);
 	}
 
 	private static int badAt(Snapshot s, WorldPoint tile)

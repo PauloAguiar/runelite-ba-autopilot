@@ -91,6 +91,24 @@ public interface BaAutopilotConfig extends Config
 
 	@Range(min = 5, max = 80)
 	@Units(Units.PERCENT)
+	@ConfigItem(keyName = "defenderOneTick", name = "Defender: 1-tick multikill timer", position = 3, section = strategySection,
+		description = "With advanced multikills on: count down, in game ticks, to the tick to click the step south,"
+			+ " so the whole stack eats on the runners' multi-kill tick and dies on one trap charge."
+			+ " The plugin then releases a stack with 1 charge instead of 2")
+	default boolean defenderOneTick()
+	{
+		return false;
+	}
+
+	@ConfigItem(keyName = "defenderOptimizeLogs", name = "Defender: multikill optimize logs", position = 3, section = strategySection,
+		description = "With advanced multikills on: take only the logs the stack releases need, instead of one repair per"
+			+ " two runners. A release kills a whole stack and leaves the trap broken, so each further stack needs one"
+			+ " repair. If a release goes wrong and the trap breaks early, the plugin sends you for another log then")
+	default boolean defenderOptimizeLogs()
+	{
+		return false;
+	}
+
 	@ConfigItem(keyName = "retreatBelow", name = "Retreat below HP", position = 4, section = strategySection,
 		description = "Non-healers are sent to a launcher hill below this share of max HP")
 	default int retreatBelow()

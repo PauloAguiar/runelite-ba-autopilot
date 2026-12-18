@@ -154,9 +154,14 @@ public final class ArenaTiles
 		return wave == 10 ? p(REGION_WAVE_10, 30, 46) : p(REGION_WAVES_1_9, 29, 46);
 	}
 
+	/**
+	 * Where to step off the trap food to let runners eat. On waves 1-9 the trap stands on the tile
+	 * south of the food, and a click there fixes it instead of walking (recorded 2026-12-17), so
+	 * the step is the tile past it. On wave 10 the trap is east of the food and the south tile is free.
+	 */
 	public static WorldPoint trapStep(int wave)
 	{
-		return trapFood(wave).dy(-1);
+		return trapFood(wave).dy(wave == 10 ? -1 : -2);
 	}
 
 	/** Close enough to service the trap while leaving the food tile free for runners. */

@@ -91,10 +91,15 @@ class HealerPlanner
 		if (!s.has(food) && healersLeft)
 		{
 			ObjectView machine = s.nearestObject(BaIds.HEALER_MACHINE);
+			// The call changes before you could take this food (recorded 2026-12-17, a Defender's
+			// trip for a call with 8 ticks left): Stock-Up needs no call and covers the next one
+			boolean late = machine != null && Planner.overlapsCallChange(s, Planner.reachTicks(s.walk(machine.getTile())));
 			out.add(Candidate.task(Tier.TIME_CRITICAL, "heal.food", Instruction.builder()
 				.step(Step.HEAL_TAKE_FOOD)
-				.headline("Take " + call.getItemName())
-				.detail("Healer item machine: Take-" + call.getKeyword() + (stale.isEmpty() ? "" : "\n" + stale))
+				.headline(late ? "Stock-Up at the healer item machine" : "Take " + call.getItemName())
+				.detail(late ? "The call changes in " + s.getTicksToCallChange() + " ticks, before you could take "
+					+ call.getItemName() + ". Stock-Up gives all three foods in one click, ready for the next call"
+					: "Healer item machine: Take-" + call.getKeyword() + (stale.isEmpty() ? "" : "\n" + stale))
 				.target(machine == null ? Target.NONE : Target.object(machine.getId(), machine.getTile()))
 				.build()));
 			return out;
@@ -291,7 +296,7 @@ class HealerPlanner
 
 	private static int feedTravel(Snapshot s, PenanceView h)
 	{
-		return 1 + (Math.max(0, s.walk(h.getTile()) - 1) + 1) / 2;
+		return Planner.reachTicks(s.walk(h.getTile()));
 	}
 
 	private static int knownHpUpper(Snapshot s, PenanceView h)

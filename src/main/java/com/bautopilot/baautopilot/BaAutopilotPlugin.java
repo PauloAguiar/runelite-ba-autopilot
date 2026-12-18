@@ -682,6 +682,8 @@ public class BaAutopilotPlugin extends Plugin
 			.defenderGuide(config.defenderGuide())
 			.defenderPattern(config.defenderPattern())
 			.defenderMultiKill(config.defenderMultiKill())
+			.defenderOneTick(config.defenderOneTick())
+			.defenderOptimizeLogs(config.defenderOptimizeLogs())
 			.splitTargets(config.splitTargets())
 			.skipCoveredCalls(config.skipCoveredCalls())
 			.queenStack(config.queenStack())

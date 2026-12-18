@@ -49,6 +49,29 @@ public class BaAutopilotPanelTest
 		});
 	}
 
+	/** The 1-tick timing and the log count belong to multi-kills: they only show while it is on. */
+	@Test public void multiKillOptionsOnlyShowWhileMultiKillsAreOn() throws Exception
+	{
+		SwingUtilities.invokeAndWait(() ->
+		{
+			BaAutopilotPanel panel = new BaAutopilotPanel();
+			Component oneTick = named(panel, "defenderOneTick");
+			Component logs = named(panel, "defenderOptimizeLogs");
+			assertNotNull(oneTick);
+			assertNotNull(logs);
+			assertFalse(oneTick.isVisible());
+			assertFalse(logs.isVisible());
+			panel.setOptions(new BaAutopilotConfig() {
+				public boolean defenderMultiKill() { return true; }
+			});
+			assertTrue(oneTick.isVisible());
+			assertTrue(logs.isVisible());
+			panel.setOptions(new BaAutopilotConfig() { });
+			assertFalse(oneTick.isVisible());
+			assertFalse(logs.isVisible());
+		});
+	}
+
 	@Test public void defenderDropdownDefaultsToSafetyFirstAndOffersNoSafetyVariants() throws Exception
 	{
 		SwingUtilities.invokeAndWait(() ->
@@ -185,6 +208,13 @@ public class BaAutopilotPanelTest
 				paint(panel, directory.resolve("collapsed.png"), 225, 780);
 				((CollapsibleSection) named(panel, "COLLECTOR.advanced")).setExpanded(true);
 				paint(panel, directory.resolve("collector-advanced.png"), 225, 920);
+				((CollapsibleSection) named(panel, "COLLECTOR.advanced")).setExpanded(false);
+				panel.setOptions(new BaAutopilotConfig() {
+					public boolean defenderMultiKill() { return true; }
+					public boolean defenderOneTick() { return true; }
+				});
+				((CollapsibleSection) named(panel, "DEFENDER.advanced")).setExpanded(true);
+				paint(panel, directory.resolve("defender-advanced.png"), 225, 1000);
 			}
 			catch (Exception e) { throw new RuntimeException(e); }
 		});

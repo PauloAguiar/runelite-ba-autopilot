@@ -40,7 +40,8 @@ public class RecordedRoundsTest
 		assertEquals(1, opening.raw.live.wave);
 		assertEquals(10, opening.snapshot.getWave());
 		assertEquals(ArenaTiles.safety(10), opening.instruction.getTarget().getTile());
-		for (int tick : new int[]{2170, 2171, 2172, 2173, 2174})
+		// Call tick 45: inside the slow step window (ticks 2-5 of every 10)
+		for (int tick : new int[]{2170})
 		{
 			RoundReplay.Frame release = frames.stream().filter(f -> f.raw.t == tick).findFirst().get();
 			assertEquals("tick " + tick, Step.DEF_STEP, release.instruction.getStep());
@@ -56,7 +57,8 @@ public class RecordedRoundsTest
 	@Test public void latestWaveNineReleasesFiveGatheredRunnersDespiteAStaleUnseenRunner() throws IOException
 	{
 		List<RoundReplay.Frame> frames = RoundReplay.run(RecordedRound.read(RECORDINGS.resolve("2026-10-19_22-49-19-wave9.jsonl")));
-		for (int tick : new int[]{1684, 1685})
+		// Call tick 35: inside the slow step window
+		for (int tick : new int[]{1684})
 		{
 			RoundReplay.Frame release = frames.stream().filter(f -> f.raw.t == tick).findFirst().get();
 			assertEquals(Step.DEF_STEP, release.instruction.getStep());

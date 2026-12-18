@@ -53,11 +53,11 @@ public class DefenderTrapGuardTest
 				assertEquals(0, s.getRunnersKilled());
 				s = next(s, instruction);
 			}
-			// The release prompt survives the one-tick timer mark until the player moves.
-			Instruction release = plan(s);
-			assertEquals(Step.DEF_STEP, release.getStep());
-			assertEquals(ArenaTiles.trapStep(5), release.getTarget().getTile());
-			Snapshot beside = next(s, release).toBuilder().playerTile(ArenaTiles.trapStep(5)).build();
+			// The step window (call ticks 2-5) has four ticks; past it the count restarts for the next one.
+			assertEquals(Step.DEF_HOLD, plan(s).getStep());
+			assertTrue(plan(s).getCountdown() > 0);
+			// The player stepped on the STEP tick: off the food while they eat.
+			Snapshot beside = s.toBuilder().playerTile(ArenaTiles.trapStep(5)).build();
 			Instruction waitForEating = plan(beside);
 			assertEquals("Stay off the food while the runners eat", waitForEating.getHeadline());
 			assertEquals(ArenaTiles.trapStep(5), waitForEating.getTarget().getTile());
@@ -167,7 +167,7 @@ public class DefenderTrapGuardTest
 
 	@Test public void timerHoldMarksTheFoodAndWornTrapsRequireRepair()
 	{
-		Instruction timer = plan(base().toBuilder().ticksToCallChange(48).build());
+		Instruction timer = plan(base().toBuilder().ticksToCallChange(50).build());
 		assertEquals(Step.DEF_HOLD, timer.getStep());
 		assertEquals(FOOD, timer.getTarget().getTile());
 		assertEquals(Step.DEF_REPAIR, plan(base().toBuilder().trapCharges(1).build()).getStep());
@@ -185,7 +185,9 @@ public class DefenderTrapGuardTest
 			.penance(List.of(runner(1, FOOD.dy(4)))).build();
 		assertEquals(Step.DEF_HOLD, plan(low).getStep());
 		assertEquals(FOOD, plan(low).getTarget().getTile());
-		assertEquals(Step.DEF_TAKE_BAIT, plan(low.toBuilder().playerTile(FOOD.dy(-5)).build()).getStep());
+		// Away from the trap, with fewer good food on it (4) than runners left (5), the reserve trip is on.
+		assertEquals(Step.DEF_TAKE_BAIT, plan(low.toBuilder().playerTile(FOOD.dy(-5))
+			.groundItems(List.of(new GroundItemView(BaCall.BAIT_WORMS.getItemId(), FOOD, 4, true, 990))).build()).getStep());
 		assertEquals(Step.DEF_HOLD, plan(low.toBuilder().hasHammer(false).lastTask("def.tools").build()).getStep());
 	}
 

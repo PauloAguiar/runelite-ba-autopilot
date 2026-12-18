@@ -5,6 +5,7 @@ import com.bautopilot.baautopilot.BaAutopilotPlugin;
 import com.bautopilot.baautopilot.plan.Instruction;
 import com.bautopilot.baautopilot.plan.Target;
 import com.bautopilot.baautopilot.plan.TileMark;
+import com.bautopilot.baautopilot.model.ArenaTiles;
 import com.bautopilot.baautopilot.model.BaCall;
 import com.bautopilot.baautopilot.model.PenanceType;
 import com.bautopilot.baautopilot.model.Role;
@@ -145,6 +146,10 @@ public class SceneOverlay extends Overlay
 			{
 				target(g, warning, Palette.MUTED, "DON'T ATTACK");
 			}
+		}
+		if (ins.getCountdown() >= 0 && plugin.getSnapshot().getRole() == Role.DEFENDER)
+		{
+			countdown(g, ArenaTiles.trapStep(plugin.getSnapshot().getWave()), ins.getCountdown());
 		}
 		return null;
 	}
@@ -444,6 +449,35 @@ public class SceneOverlay extends Overlay
 	private void tile(Graphics2D g, WorldPoint template, Color color, String label)
 	{
 		tile(g, template, color, label, false);
+	}
+
+	/**
+	 * The 1-tick step's countdown, large and on the tile to click so it reads without looking at
+	 * the overlay box: the ticks left in amber, then STEP in green with the tile filled.
+	 */
+	private void countdown(Graphics2D g, WorldPoint template, int ticks)
+	{
+		LocalPoint lp = Scenes.toLocal(client, template);
+		if (lp == null)
+		{
+			return;
+		}
+		boolean now = ticks == 0;
+		Color color = now ? Palette.GOOD : Palette.OK;
+		Polygon poly = Perspective.getCanvasTilePoly(client, lp);
+		if (poly != null)
+		{
+			OverlayUtil.renderPolygon(g, poly, color, Palette.fill(color, now ? 150 : 50), new BasicStroke(3));
+		}
+		String text = now ? "STEP" : String.valueOf(ticks);
+		Font previous = g.getFont();
+		g.setFont(FontManager.getRunescapeBoldFont().deriveFont(now ? 40f : 34f));
+		Point at = Perspective.getCanvasTextLocation(client, g, lp, text, 120);
+		if (at != null)
+		{
+			OverlayUtil.renderTextLocation(g, at, text, color);
+		}
+		g.setFont(previous);
 	}
 
 	private void tile(Graphics2D g, WorldPoint template, Color color, String label, boolean asBadge)

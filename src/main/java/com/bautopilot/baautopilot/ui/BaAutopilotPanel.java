@@ -288,11 +288,20 @@ public class BaAutopilotPanel extends PluginPanel
 			case DEFENDER:
 				body.add(choice("defenderGuide", "Bait guide", DefenderGuide.values(), BaAutopilotConfig::defenderGuide));
 				advanced.addContent(toggle("defenderPattern", "Opening bait pattern", BaAutopilotConfig::defenderPattern));
-				advanced.addContent(toggle("defenderMultiKill", "Hold for timed multikills", BaAutopilotConfig::defenderMultiKill));
 				advanced.addContent(toggle("showMarks", "Show pattern tiles", BaAutopilotConfig::showMarks));
 				advanced.addContent(toggle("showLureRange", "Show bait range", BaAutopilotConfig::showLureRange));
 				advanced.addContent(toggle("runnerOutline", "Runner state outlines", BaAutopilotConfig::runnerOutline));
 				advanced.addContent(toggle("baitCounts", "Bait counts on tiles", BaAutopilotConfig::baitCounts));
+				advanced.addContent(toggle("defenderMultiKill", "Multi-kills", BaAutopilotConfig::defenderMultiKill));
+				// The method and its log count belong to multi-kills: indented under it, hidden while it's off
+				for (ToggleSwitch sub : List.of(toggle("defenderOneTick", "1-tick timing", BaAutopilotConfig::defenderOneTick),
+					toggle("defenderOptimizeLogs", "Optimize logs", BaAutopilotConfig::defenderOptimizeLogs)))
+				{
+					sub.setMargin(new Insets(3, 14, 3, 0));
+					sub.setText("<html><body style='width:126px'>" + Style.escape(sub.getAccessibleContext().getAccessibleName()) + "</body></html>");
+					readers.add(config -> sub.setVisible(config.defenderMultiKill()));
+					advanced.addContent(sub);
+				}
 				break;
 			case COLLECTOR:
 				body.add(number("collectorLoadAt", "Blue-call batch", 1, 20, BaAutopilotConfig::collectorLoadAt));

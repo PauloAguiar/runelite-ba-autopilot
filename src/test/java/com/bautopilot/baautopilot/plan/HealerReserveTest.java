@@ -231,4 +231,21 @@ public class HealerReserveTest
 		Instruction one = planner.plan(s.toBuilder().inventory(Map.of(BaCall.POISON_MEAT.getItemId(), 1)).build(), SETTINGS);
 		assertNotEquals(Step.HEAL_FEED, one.getStep());
 	}
+
+	/** Out of the called food with the call about to change: Stock-Up (all three foods), not a trip for this call. */
+	@Test
+	public void aFoodTripThatOverlapsTheCallChangeBecomesAStockUp()
+	{
+		// Past the first call, where an empty inventory is always a Stock-Up.
+		Snapshot.SnapshotBuilder b = base().toBuilder().inventory(Map.of()).waveTick(100)
+			.objects(List.of(new com.bautopilot.baautopilot.state.ObjectView(BaIds.HEALER_MACHINE, ME.dx(12))));
+		// 7 ticks to the machine + 2 margin = 9.
+		Instruction inTime = planner.plan(b.ticksToCallChange(10).build(), SETTINGS);
+		assertEquals(Step.HEAL_TAKE_FOOD, inTime.getStep());
+		assertTrue(inTime.getHeadline(), inTime.getHeadline().startsWith("Take "));
+		Instruction late = planner.plan(b.ticksToCallChange(9).build(), SETTINGS);
+		assertEquals(Step.HEAL_TAKE_FOOD, late.getStep());
+		assertEquals("Stock-Up at the healer item machine", late.getHeadline());
+		assertTrue(late.getDetail(), late.getDetail().contains("The call changes in 9 ticks"));
+	}
 }

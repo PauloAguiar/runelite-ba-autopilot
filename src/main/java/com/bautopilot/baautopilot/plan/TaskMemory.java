@@ -172,14 +172,16 @@ public class TaskMemory
 			case "def.pattern": return c.isDefenderPattern() && s.getWaveTick() >= 0 && s.getWaveTick() < WaveInfo.TICKS_PER_CALL
 				&& ArenaTiles.defenderPattern(s.getWave(), c.getDefenderGuide(), c.isSafetyBait()).stream()
 				.anyMatch(f -> DefenderPlanner.placed(s, f) < f.getCount());
-			case "def.tools": return !s.getCleared().contains(PenanceType.RUNNER) && !DefenderPlanner.toolsReady(s);
+			case "def.tools": return !s.getCleared().contains(PenanceType.RUNNER) && !DefenderPlanner.toolsReady(s, c);
 			case "def.repair": return !s.getCleared().contains(PenanceType.RUNNER) && s.getTrapCharges() <= 0;
 			case "def.fix": return !s.getCleared().contains(PenanceType.RUNNER) && s.getTrapCharges() < 2;
 			case "def.stack": return DefenderPlanner.waitingStack(s, c);
 			case "def.step": return c.isDefenderMultiKill() && !s.isQueenAlive()
-				&& (DefenderPlanner.waitingStack(s, c) && s.getTrapCharges() == 2 && DefenderPlanner.readyRunners(s) >= 2
+				&& (DefenderPlanner.waitingStack(s, c) && s.getTrapCharges() >= DefenderPlanner.releaseCharges(c)
+					&& DefenderPlanner.readyRunners(s) >= 2
 					|| DefenderPlanner.releaseInProgress(s) && s.getTrapCharges() > 0 && DefenderPlanner.readyRunners(s) > 0
-						&& ArenaTiles.distance(s.getPlayerTile(), ArenaTiles.trapFood(s.getWave())) <= 1);
+						&& ArenaTiles.distance(s.getPlayerTile(), ArenaTiles.trapFood(s.getWave()))
+							<= ArenaTiles.distance(ArenaTiles.trapStep(s.getWave()), ArenaTiles.trapFood(s.getWave())));
 			case "col.load": return s.count(BaIds.EGG_RED) + s.count(BaIds.EGG_GREEN) + s.getBagRed() + s.getBagGreen() > 0;
 			case "col.support": return CollectorPlanner.supportReady(s);
 			case "queen.col.pass": return s.getRole() == Role.COLLECTOR && s.getWave() == 10 && !s.isQueenDead() && s.has(BaIds.EGG_YELLOW)

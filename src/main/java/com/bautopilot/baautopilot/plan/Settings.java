@@ -58,6 +58,18 @@ public class Settings
 	@Builder.Default
 	boolean defenderMultiKill = false;
 	/**
+	 * With multikills: release on the runners' multi-kill tick (1-tick method, one trap charge)
+	 * instead of the slow method's marks (two charges).
+	 */
+	@Builder.Default
+	boolean defenderOneTick = false;
+	/**
+	 * With multikills: take only the logs the stack releases need, one repair per stack, instead of
+	 * a repair per two runners.
+	 */
+	@Builder.Default
+	boolean defenderOptimizeLogs = false;
+	/**
 	 * Queen: everyone stacks at the cannon and spams Fire while the collector loads omegas one by
 	 * one; off, other roles prepare eggs and wait by the healer spring. Collector loading has its own option.
 	 */

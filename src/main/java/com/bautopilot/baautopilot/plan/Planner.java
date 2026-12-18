@@ -303,6 +303,22 @@ public class Planner
 		}
 	}
 
+	/** Ticks to reach a tile and click there: the click, then running two tiles a tick. */
+	static int reachTicks(int tiles)
+	{
+		return 1 + (Math.max(0, tiles - 1) + 1) / 2;
+	}
+
+	/**
+	 * A job that only counts under the current call (take the called item, then use it) won't be
+	 * done before the call changes: it takes {@code ticks}, with a two-tick margin. Unknown call
+	 * timer: assume it fits.
+	 */
+	static boolean overlapsCallChange(Snapshot s, int ticks)
+	{
+		return s.getTicksToCallChange() >= 0 && ticks + 2 >= s.getTicksToCallChange();
+	}
+
 	static ImmutableSet<Integer> items(int... ids)
 	{
 		ImmutableSet.Builder<Integer> b = ImmutableSet.builder();
