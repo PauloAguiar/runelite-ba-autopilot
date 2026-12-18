@@ -579,7 +579,7 @@ public class BaRecorderPlugin extends Plugin
 
 			Rec.Header h = new Rec.Header();
 			h.started = stamp;
-			h.pluginVersion = "0.1-beta";
+			h.pluginVersion = "1.0";
 			h.recorderBuild = "defender-wave-release-2026-10-19";
 			h.settings = Settings.builder()
 				.attackMethod(config.attackMethod())

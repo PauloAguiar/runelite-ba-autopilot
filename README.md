@@ -8,9 +8,7 @@ the right call.
 BA Autopilot guides your actions one step at a time. **It never clicks or does anything
 automatically. You are always the one who plays.**
 
-> **Beta (0.1-beta).** BA Autopilot is still being tested. There may be bugs, and some mechanics
-> may not work reliably yet. Please join the **[Discord](https://discord.gg/7VAbrPsUzT)** to share
-> feedback and suggestions.
+> Join the **[Discord](https://discord.gg/7VAbrPsUzT)** to share feedback and suggestions.
 
 ## Features
 
