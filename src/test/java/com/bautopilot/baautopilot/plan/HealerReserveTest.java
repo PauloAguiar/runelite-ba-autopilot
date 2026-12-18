@@ -343,4 +343,13 @@ public class HealerReserveTest
 		Instruction none = planner.plan(s.toBuilder().penance(List.of(healer(1, 10))).build(), SETTINGS.toBuilder().healerGuessFood(true).build());
 		assertEquals(Step.HEAL_WAIT_CALL, none.getStep());
 	}
+
+	@Test
+	public void waitingForTheNextHealerCountsDownToItsSpawn()
+	{
+		Snapshot.SnapshotBuilder b = base().toBuilder().penance(List.of()).healersKilled(1);
+		assertEquals("Wait: next healer in 6s", new Planner().plan(b.waveTick(40).build(), Settings.builder().build()).getHeadline());
+		assertEquals("Wait: next healer in 1s", new Planner().plan(b.waveTick(48).build(), Settings.builder().build()).getHeadline());
+		assertEquals("Wait: next healer now", new Planner().plan(b.waveTick(49).build(), Settings.builder().build()).getHeadline());
+	}
 }

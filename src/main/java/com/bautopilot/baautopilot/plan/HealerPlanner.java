@@ -150,7 +150,7 @@ class HealerPlanner
 		out.add(Candidate.of(Tier.IDLE, "heal.support", Instruction.builder()
 			.step(Step.HEAL_SUPPORT)
 			.headline(!healers.isEmpty() ? "All healers poisoned: let it work"
-				: more ? "Wait where the next healer spawns" : "All penance healers are down")
+				: more ? waitForSpawn(s) : "All penance healers are down")
 			.detail(!healers.isEmpty()
 				? "Keeping " + keep + " food for coverage. " + (reserves > 0
 					? reserves + " reserves still need a kill; use spare food on a nearby healer when available"
@@ -528,6 +528,16 @@ class HealerPlanner
 
 	/** Healers spawn one every 6 seconds. */
 	static final int SPAWN_EVERY = 10;
+
+	/** The tick of each 10-tick wave cycle on which a new healer shows (recorded 2026-12-17: 45 of 62 first sightings). */
+	private static final int SPAWN_SHOWS = 9;
+
+	private static String waitForSpawn(Snapshot s)
+	{
+		if (s.getWaveTick() < 0) return "Wait where the next healer spawns";
+		int ticks = Math.floorMod(SPAWN_SHOWS - s.getWaveTick(), SPAWN_EVERY);
+		return ticks == 0 ? "Wait: next healer now" : "Wait: next healer in " + (ticks * 3 + 4) / 5 + "s";
+	}
 
 	private static Instruction feed(PenanceView h, BaCall call, String why)
 	{
