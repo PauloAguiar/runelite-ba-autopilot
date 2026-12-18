@@ -249,7 +249,9 @@ public class QueenHealerPlannerTest
 	{
 		assertEquals(Step.HEAL_TEAMMATE, plan(base().toBuilder()
 			.teammates(List.of(new TeammateView("Attacker", 85, 99))).build()).getStep());
-		assertEquals(Step.RETREAT, plan(base().toBuilder().hp(64).build()).getStep());
+		// A top-up, not a retreat: 64 HP is not low.
+		assertEquals(Step.HEAL_DRINK, plan(base().toBuilder().hp(64).build()).getStep());
+		assertEquals(Step.RETREAT, plan(base().toBuilder().hp(49).build()).getStep());
 		assertEquals(Step.HEAL_FILL_VIAL, plan(base().toBuilder()
 			.inventory(Map.of(net.runelite.api.gameval.ItemID.BARBASSAULT_VIAL_04_HALF, 1)).build()).getStep());
 	}
@@ -296,6 +298,6 @@ public class QueenHealerPlannerTest
 		Snapshot s = base().toBuilder().queenAlive(false).hp(60)
 			.fighterRangerKills(WaveInfo.fightersTotal(10) + WaveInfo.rangersTotal(10))
 			.runnersKilled(WaveInfo.runnersTotal(10)).healersKilled(WaveInfo.healersTotal(10)).build();
-		assertEquals(Step.RETREAT, plan(s).getStep());
+		assertEquals(Step.HEAL_DRINK, plan(s).getStep());
 	}
 }

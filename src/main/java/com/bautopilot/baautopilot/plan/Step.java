@@ -56,6 +56,8 @@ public enum Step
 	HEAL_WAIT(ActionKind.WAIT, "HOLD"),
 	HEAL_TEAMMATE(ActionKind.USE, "HEAL", true),
 	HEAL_FILL_VIAL(ActionKind.GET, "FILL"),
+	/** A routine top-up at the spring; RETREAT is for HP that is actually low. */
+	HEAL_DRINK(ActionKind.GET, "DRINK"),
 	HEAL_SUPPORT(ActionKind.WAIT, "WAIT"),
 
 	QUEEN_COLLECT(ActionKind.GET, "PICK UP"),

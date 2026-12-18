@@ -17,6 +17,8 @@ import net.runelite.api.coords.WorldPoint;
 final class QueenHealerPlanner
 {
 	static final double SWITCH_MARGIN = 12;
+	/** Below this, HP is low: the danger score starts and drinking is a retreat, not a top-up. */
+	static final int LOW_HP = 50;
 	private QueenHealerPlanner() { }
 	static boolean applies(Snapshot s)
 	{
@@ -44,11 +46,14 @@ final class QueenHealerPlanner
 		ObjectView spring = s.nearestObject(BaIds.SPRING);
 		if (spring != null && s.getMaxHp() > 0 && s.getHp() > 0 && s.getHp() < s.getMaxHp())
 		{
-			Instruction drink = Instruction.builder().step(Step.RETREAT)
+			// Only low HP is a retreat; topping up while there's time is a calm step (reported
+			// 2026-12-17: RETREAT at 80 of 81 HP)
+			Urgency urgency = urgency(s.getHp(), s.getMaxHp());
+			Instruction drink = Instruction.builder().step(s.getHp() < LOW_HP ? Step.RETREAT : Step.HEAL_DRINK)
 				.headline("Drink from the spring (" + s.getHp() + " HP)")
 				.detail(preparing(s) ? "Drink from the spring to top up your HP before the Queen"
 					: "Top up your own HP, then return to the team and eggs")
-				.target(Target.object(spring.getId(), spring.getTile())).urgency(urgency(s.getHp(), s.getMaxHp())).build();
+				.target(Target.object(spring.getId(), spring.getTile())).urgency(urgency).build();
 			Map<String, Double> terms = health(s.getHp(), s.getMaxHp(), s.getSelfDamagePerTick(), waitingForEggs);
 			terms.put("only you can heal yourself", 4.0 * weakness(s.getHp()));
 			terms.put("near spring opportunity", 8.0 / (s.walk(spring.getTile()) + 1));
@@ -84,7 +89,7 @@ final class QueenHealerPlanner
 	{
 		Map<String, Double> terms = new LinkedHashMap<>();
 		// Absolute HP drives danger. Missing HP only breaks otherwise similar top-up choices.
-		terms.put("low HP buffer", .5 * Math.pow(Math.max(0, 50 - hp), 2));
+		terms.put("low HP buffer", .5 * Math.pow(Math.max(0, LOW_HP - hp), 2));
 		terms.put("missing HP", 8.0 * Math.pow(1 - hp / (double) max, 2));
 		double rate = Double.isFinite(damagePerTick) ? Math.max(0, damagePerTick) : 0;
 		terms.put("recent damage pressure", 8.0 * weakness(hp) * rate / (rate + 1));
