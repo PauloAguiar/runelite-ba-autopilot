@@ -1406,10 +1406,11 @@ public class PlannerTest
 		assertEquals(3, ins.getTarget().getId());
 		assertTrue(ins.getDetail().contains("Initial poison"));
 
-		// Fixed quantities do not force extra food while every healer is at full poison.
+		// Fixed quantities do not force extra food while every healer is at full poison: every
+		// healer is out, so the spare food finishes them (healthiest first), not the code's order.
 		healers.set(2, healer(3, 3, 1, 995));
 		ins = plan(b.penance(ImmutableList.copyOf(healers)).build());
-		assertTrue(ins.getStep() != Step.HEAL_FEED);
+		assertEquals("heal.finish", ins.getTask());
 		// #2 now needs a refresh: its code order can guide one food, then stop on confirmation.
 		healers.set(1, healer(2, 2, 1, 970));
 		ins = plan(b.penance(ImmutableList.copyOf(healers)).build());
@@ -1419,7 +1420,7 @@ public class PlannerTest
 
 		healers.set(1, healer(2, 2, 2, 995));
 		Instruction done = plan(b.penance(ImmutableList.copyOf(healers)).waveTick(41).build());
-		assertTrue("Do not add a second food to #3's one-food code entry", done.getStep() != Step.HEAL_FEED);
+		assertEquals("Code entries never drive a full-poison feed; finishing does", "heal.finish", done.getTask());
 	}
 
 	@Test
@@ -1468,7 +1469,8 @@ public class PlannerTest
 		assertEquals(2, planPriority(tag).getTarget().getId());
 		Snapshot allTagged = b.selfName("Zezima").healersKilled(WaveInfo.healersTotal(6) - 2)
 			.penance(ImmutableList.of(healer(1, 1, 1, 998), healer(2, 2, 1, 998))).build();
-		assertTrue(planPriority(allTagged).getStep() != Step.HEAL_FEED);
+		// Every healer is out and tagged: spare food finishes them, no partner assumed.
+		assertEquals("heal.finish", planPriority(allTagged).getTask());
 	}
 
 	/** Its health bar at half. */

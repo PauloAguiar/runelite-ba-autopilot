@@ -141,6 +141,9 @@ public final class RoundInvariants
 						&& s.getHealersKilled() < WaveInfo.healersTotal(s.getWave()) - WaveInfo.healersInitial(s.getWave())
 						&& s.alive(PenanceType.HEALER).stream().mapToInt(PenanceView::getOrder).max().orElse(0) < WaveInfo.healersTotal(s.getWave())
 						&& !h.isUnseen() && s.walk(h.getTile()) <= 8;
+					// Finishing the healers: none is still to spawn, so no food is needed for first tags
+					justified |= "heal.finish".equals(frame.instruction.getTask()) && s.isListenFresh() && !h.isUnseen()
+						&& futureTags == 0;
 					if (!justified) r.violations.add("full poison: tick " + frame.raw.t + ": " + frame.instruction.getHeadline());
 				}
 			}

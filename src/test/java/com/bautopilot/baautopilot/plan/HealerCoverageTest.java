@@ -86,7 +86,10 @@ public class HealerCoverageTest
 						.penance(List.of(healer(1, 1, 990), healer(2, 2, 990), healer(3, 3, 990))).lastTargetNpc(3).build();
 					assertEquals(4, s.getPenance().get(2).nextPoisonHit(s.getTick()));
 					Instruction ins = planner.plan(s, Settings.builder().healCodeSet(set).build());
-					assertNotEquals(set + " wave " + wave + " period " + period, Step.HEAL_FEED, ins.getStep());
+					// Only finishing, once every healer of the wave is out, feeds a healer at full poison.
+					boolean allOut = s.getHealersKilled() + 3 >= WaveInfo.healersTotal(wave);
+					if (allOut) assertEquals(set + " wave " + wave + " period " + period, "heal.finish", ins.getTask());
+					else assertNotEquals(set + " wave " + wave + " period " + period, Step.HEAL_FEED, ins.getStep());
 				}
 			}
 		}

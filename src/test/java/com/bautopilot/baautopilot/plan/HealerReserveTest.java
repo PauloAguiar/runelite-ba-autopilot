@@ -158,4 +158,77 @@ public class HealerReserveTest
 		Instruction complete = planner.plan(resumed.toBuilder().healersKilled(1).build(), SETTINGS);
 		assertFalse(complete.getTasks().getEntries().containsKey("heal.reserve"));
 	}
+
+	/** Wave 5 has five healers: #3-#5 alive and two killed, so none is still to spawn. */
+	private static Snapshot healersLast()
+	{
+		return base().toBuilder().healersKilled(2)
+			.penance(List.of(healer(3, 20), healer(4, 12), healer(5, 28))).build();
+	}
+
+	/** The healers are done with the last one: the food goes on the healthiest, the poison finishes the rest. */
+	@Test
+	public void allHealersOutSpendsTheRestOfTheFoodOnTheHealthiest()
+	{
+		Instruction ins = planner.plan(healersLast(), SETTINGS);
+		assertEquals(Step.HEAL_FEED, ins.getStep());
+		assertEquals("heal.finish", ins.getTask());
+		assertEquals(5, ins.getTarget().getId());
+		assertTrue(ins.getHeadline().startsWith("Finish healer #5"));
+		assertTrue(ins.getDetail().contains("the healer with the most health"));
+		// Other penance still alive doesn't change it.
+		Snapshot fighting = healersLast().toBuilder().penance(List.of(healer(3, 20), healer(4, 12), healer(5, 28),
+			PenanceView.builder().npcIndex(20).type(PenanceType.RUNNER).tile(ME.dx(3)).build())).build();
+		assertEquals("heal.finish", planner.plan(fighting, SETTINGS).getTask());
+		// Once it's no healthier than the next by a food's worth, it stays the target (no back and forth).
+		Snapshot next = healersLast().toBuilder().tasks(ins.getTasks()).lastTask(ins.getTask()).lastTargetNpc(5)
+			.penance(List.of(healer(3, 20), healer(4, 12), healer(5, 19))).build();
+		assertEquals(5, planner.plan(next, SETTINGS).getTarget().getId());
+		// Clearly below another one: switch.
+		Snapshot lower = next.toBuilder().penance(List.of(healer(3, 20), healer(4, 12), healer(5, 10))).build();
+		assertEquals(3, planner.plan(lower, SETTINGS).getTarget().getId());
+	}
+
+	@Test
+	public void noFinishingWhileHealersAreStillToCome()
+	{
+		// A healer still to spawn: the food is kept for its first tag.
+		Snapshot toCome = healersLast().toBuilder().healersKilled(1).build();
+		assertNotEquals("heal.finish", planner.plan(toCome, SETTINGS).getTask());
+		// A teammate under the heal threshold (but not in danger) is healed first.
+		Snapshot hurt = healersLast().toBuilder().inventory(Map.of(BaCall.POISON_MEAT.getItemId(), 9, BaIds.VIAL_FULL, 1))
+			.teammates(List.of(new TeammateView("Hurt", 40, 99))).build();
+		assertEquals(Step.HEAL_TEAMMATE, planner.plan(hurt, SETTINGS).getStep());
+		// No called food left: nothing to spend.
+		Snapshot empty = healersLast().toBuilder().inventory(Map.of()).build();
+		assertNotEquals("heal.finish", planner.plan(empty, SETTINGS).getTask());
+	}
+
+	@Test
+	public void finishingTheLastHealersYieldsToAFirstTagOrWeakPoison()
+	{
+		Snapshot weak = healersLast().toBuilder().penance(List.of(healer(3, 20), healer(4, 12),
+			healer(5, 28).toBuilder().lastFoodTick(960).build())).build();
+		Instruction ins = planner.plan(weak, SETTINGS);
+		assertEquals("heal.feed", ins.getTask());
+		assertEquals(5, ins.getTarget().getId());
+	}
+
+	/** A healer the poison won't finish needs a refresh later in the call: its food isn't spent on finishing. */
+	@Test
+	public void finishingKeepsOneFoodForEachOtherHealerThatWillNeedARefresh()
+	{
+		// #4 and #5 were fed 20 ticks ago: still at 4 a hit, but 30 poison damage left against ~45 HP.
+		List<PenanceView> healers = List.of(healer(3, 12), healer(4, 27).toBuilder().lastFoodTick(980).build(),
+			healer(5, 29).toBuilder().lastFoodTick(980).build());
+		Snapshot s = healersLast().toBuilder().penance(healers).build();
+		assertEquals(4, healers.get(1).nextPoisonHit(1000));
+		Instruction two = planner.plan(s.toBuilder().inventory(Map.of(BaCall.POISON_MEAT.getItemId(), 2)).build(), SETTINGS);
+		assertEquals("heal.finish", two.getTask());
+		assertEquals(5, two.getTarget().getId());
+		assertTrue(two.getDetail().contains("Keep 1 for the healer"));
+		// The last food is #4's refresh.
+		Instruction one = planner.plan(s.toBuilder().inventory(Map.of(BaCall.POISON_MEAT.getItemId(), 1)).build(), SETTINGS);
+		assertNotEquals(Step.HEAL_FEED, one.getStep());
+	}
 }

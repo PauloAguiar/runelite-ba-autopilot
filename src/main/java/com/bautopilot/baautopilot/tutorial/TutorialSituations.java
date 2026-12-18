@@ -87,7 +87,7 @@ final class TutorialSituations
 			case "HEALER6":
 				return pilot(Step.HEAL_FEED, stocked(4).penance(ImmutableList.of(fed(1, 40), fed(2, 4))));
 			case "HEALER7":
-				return pilot(Step.HEAL_SUPPORT, lastHealers().penance(ImmutableList.of(fed(1, 4), fed(2, 6))) .teammates(team(62, 80)));
+				return pilot(Step.HEAL_FEED, lastHealers().penance(ImmutableList.of(fed(1, 4), fed(2, 6))) .teammates(team(62, 80)));
 			case "HEALER8":
 				return pilot(Step.HEAL_TAKE_FOOD, stocked(9).penance(ImmutableList.of(fed(1, 4), fed(2, 6))) .inventory(ImmutableMap.of(BaCall.POISON_WORMS.getItemId(), 1, BaIds.VIAL_FULL, 1)));
 			case "HEALER9":

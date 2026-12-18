@@ -109,6 +109,9 @@ class HealerPlanner
 		HealCode code = HealCode.of(c.getHealCodeSet(), s.getWave());
 		Candidate pick = byPriority(s, healers, call, code);
 		if (pick == null) pick = reserveFeed(s, healers, call);
+		Instruction support = medic(s, c, false);
+		// A teammate under the heal threshold comes before speeding up the last healers
+		if (pick == null && support == null) pick = finishLast(s, healers, call);
 		if (pick != null)
 		{
 			Instruction ins = pick.getInstruction();
@@ -116,7 +119,6 @@ class HealerPlanner
 				ins.toBuilder().detail(ins.getDetail() + "\n" + stale).build(), pick.getDeadline(), pick.isSticky()));
 		}
 
-		Instruction support = medic(s, c, false);
 		if (support != null)
 		{
 			out.add(Candidate.task(Tier.MAINTENANCE, "heal.medic", support));
@@ -214,16 +216,7 @@ class HealerPlanner
 		int reserves = reservesWaiting(s);
 		int keep = foodToKeep(s, healers);
 		if (reserves == 0 || s.count(call.getItemId()) <= keep) return null;
-		Target remembered = s.getTasks().target(RESERVE_TASK);
-		PenanceView h = healers.stream().filter(p -> !p.isUnseen() && p.getTile() != null
-			&& s.getPlayerTile() != null && s.walk(p.getTile()) <= RESERVE_RANGE
-			&& (s.getTicksToCallChange() < 0 || feedTravel(s, p) + 2 < s.getTicksToCallChange())
-			&& hpUpper(s, p) > WaveInfo.FOOD_DAMAGE)
-			.min(Comparator.comparingDouble((PenanceView p) -> hpUpper(s, p) + WaveInfo.FOOD_DAMAGE * feedTravel(s, p)
-				// One food's worth of continuity avoids changing targets on small HP-bar differences.
-				- (RESERVE_TASK.equals(s.getLastTask()) && p.getNpcIndex() == s.getLastTargetNpc()
-					|| remembered != null && p.getNpcIndex() == remembered.getId() ? WaveInfo.FOOD_DAMAGE : 0))
-				.thenComparingInt(PenanceView::getOrder)).orElse(null);
+		PenanceView h = quickestKill(s, healers, RESERVE_TASK, RESERVE_RANGE);
 		if (h == null) return null;
 		Instruction ins = feed(h, call, "Finish this healer to open a spawn slot: " + reserves
 			+ " reserve" + (reserves == 1 ? " still needs a kill" : "s still need kills") + ". Extra food deals 4 direct damage even at 4 poison"
@@ -231,6 +224,69 @@ class HealerPlanner
 			.toBuilder().headline("Finish healer #" + h.getOrder() + " with " + call.getItemName()).build();
 		// Re-evaluate every tick: this commitment cannot bypass new tags, refreshes or safety.
 		return Candidate.of(Tier.TIME_CRITICAL, RESERVE_TASK, ins);
+	}
+
+	static final String FINISH_TASK = "heal.finish";
+
+	/**
+	 * Every healer of the wave has spawned, so no food is needed for first tags any more: each food
+	 * is 4 direct damage, and spending the rest of the called food kills the healers sooner than
+	 * waiting on the poison (the "X" at the end of the community codes). The healers are done when
+	 * the last one dies, so the food goes on the one with the most HP: the poison already finishes
+	 * the others first. Coverage and weak-poison refreshes still come first, and one food is kept
+	 * for each other healer that will need a refresh.
+	 */
+	private static Candidate finishLast(Snapshot s, List<PenanceView> healers, BaCall call)
+	{
+		if (!allHealersOut(s, healers) || !s.has(call.getItemId())) return null;
+		Target remembered = s.getTasks().target(FINISH_TASK);
+		PenanceView h = healers.stream().filter(p -> canFeedNow(s, p))
+			.max(Comparator.comparingDouble((PenanceView p) -> hpUpper(s, p)
+				// One food's worth of continuity avoids walking back and forth between two close healers.
+				+ (FINISH_TASK.equals(s.getLastTask()) && p.getNpcIndex() == s.getLastTargetNpc()
+					|| remembered != null && p.getNpcIndex() == remembered.getId() ? WaveInfo.FOOD_DAMAGE : 0))
+				.thenComparing(Comparator.comparingInt(PenanceView::getOrder).reversed())).orElse(null);
+		if (h == null) return null;
+		// As in reserve finishing: one food stays for each other healer the poison won't finish,
+		// so its refresh later in this call doesn't need a trip to the machine.
+		int tick = s.getTick();
+		int keep = (int) healers.stream().filter(p -> p != h && p.poisonRemaining(tick) < hpLeft(p, s.getWave())).count();
+		if (s.count(call.getItemId()) <= keep) return null;
+		Instruction ins = feed(h, call, "Every healer of this wave is out, so you need no food for new ones. Use the rest of your "
+			+ call.getItemName() + " on the healer with the most health: each food deals 4 damage straight away, and the poison"
+			+ " finishes the others first. " + (keep > 0 ? "Keep " + keep + " for the " + (keep == 1 ? "healer" : "healers")
+			+ " that will need a refresh. " : "") + "Switch to any healer whose poison falls below 4 first")
+			.toBuilder().headline("Finish healer #" + h.getOrder() + " with " + call.getItemName()).build();
+		return Candidate.of(Tier.TIME_CRITICAL, FINISH_TASK, ins);
+	}
+
+	/** Every healer of the wave has spawned: none is still to come. */
+	static boolean allHealersOut(Snapshot s, List<PenanceView> healers)
+	{
+		return !healers.isEmpty() && s.getHealersKilled() + healers.size() >= WaveInfo.healersTotal(s.getWave());
+	}
+
+	/**
+	 * The visible healer extra food kills soonest (to open a reserve slot): upper HP plus travel.
+	 * Re-evaluated every tick, so it can't bypass new tags or refreshes.
+	 */
+	private static PenanceView quickestKill(Snapshot s, List<PenanceView> healers, String task, int range)
+	{
+		Target remembered = s.getTasks().target(task);
+		return healers.stream().filter(p -> canFeedNow(s, p) && s.walk(p.getTile()) <= range)
+			.min(Comparator.comparingDouble((PenanceView p) -> hpUpper(s, p) + WaveInfo.FOOD_DAMAGE * feedTravel(s, p)
+				// One food's worth of continuity avoids changing targets on small HP-bar differences.
+				- (task.equals(s.getLastTask()) && p.getNpcIndex() == s.getLastTargetNpc()
+					|| remembered != null && p.getNpcIndex() == remembered.getId() ? WaveInfo.FOOD_DAMAGE : 0))
+				.thenComparingInt(PenanceView::getOrder)).orElse(null);
+	}
+
+	/** Visible, reachable before the call changes, and not about to die to its next poison hit. */
+	private static boolean canFeedNow(Snapshot s, PenanceView p)
+	{
+		return !p.isUnseen() && p.getTile() != null && s.getPlayerTile() != null
+			&& (s.getTicksToCallChange() < 0 || feedTravel(s, p) + 2 < s.getTicksToCallChange())
+			&& hpUpper(s, p) > WaveInfo.FOOD_DAMAGE;
 	}
 
 	private static int feedTravel(Snapshot s, PenanceView h)
